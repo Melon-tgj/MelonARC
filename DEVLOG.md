@@ -8248,3 +8248,39 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
   重启回读用例可直接注入不同响应与延迟；产品侧扩展点未变。
 - **提交范围**：4 个测试文件与本附记；简报 `.b49-s1-supplement-brief.md`、方案副本
   `.b49-scheme-copy.md` 与核对记录副本 `.b49-verify-copy.md` 在提交前删除，不进仓库。
+
+## CI #50 修复 — 订阅刷新 autoclosure 编译错误（2026-11-30）
+
+- **完成内容**：
+  - 原样应用 GPT 交接文档（`~/workspace/user/files/melonarc-build49-stage1-muse-20261130.md`）的 Swift 补丁：`PanelModels.swift:248` 的 `??` 内 await 改为 if-let 分支；`PanelStateTests.swift` 新增 `testRefreshWithoutLoaderCallsTheSubscriptionEndpoint`（默认 API 路径回归：不传 loader 时请求 `POST /v1/subscriptions/demo/refresh`，401 映射为 `.unauthorized` 并按订阅名记录失败）。
+  - 核对记录在仓库外：`~/workspace/projects/melonarc-gpt-answers-ci50-20261130.md`（逐项核实：报错行逐字一致、RefreshLoader 定义与注入位置、新增测试上下文与替身、两条警告位置、补丁 `git apply --check` 通过；根因与修复写法在本地 Swift 6.4.2 上独立复现验证）。
+  - 工程配置未改：文档主张把 `OverviewModel.swift` 与 `Formatting.swift` 加入 `MelonARCTests` 的 Compile Sources，但该做法与 CI 门禁 `check-project.py` 冲突——门禁规定测试目标只能编译测试文件、`Services/` 共享源与 `PanelRegistry.swift`；CI 两个 macOS job 都在 xcodebuild 之前跑该检查（ci.yml L323–324、L486–487），按文档原样改会在 “Check the project and string catalog” 一步变红。已把 `project.pbxproj` 恢复原状，未自行改写方案，等用户转 GPT 定夺调和方式。
+- **关键决策及理由**：
+  - 补丁原样应用、不手改：核对全部通过，且最小程序复现证明 if-let 改写在 Swift 5 与 Swift 6 语言模式下均通过严格并发检查（旧写法两种模式下均报出逐字相同的错误）。
+  - pbxproj 暂不改：门禁冲突是事实问题不是观点问题，需 GPT 决定（放宽门禁的共享清单、把类型移出 `UI/`、或其他），自行选边会埋下 CI 变红的风险。
+- **当前状态与实跑结果**：
+  - Go：`go build`、`go vet`、`go test ./... -count=1`（17 包过 / 4 跳 / 0 败）、`go test -race ./... -count=1`（首次与 harness 并行跑出现一次 FAIL，单独重跑 17 包过 / 4 跳 / 0 败，疑似并行负载抖动；本次改动只含 Swift 文件，与 Go 代码无关）。
+  - Swift Linux 工具链 harness：68 项执行，67 过 / 1 败；唯一失败仍是 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的已知 Linux Foundation 行为差异，非产品 bug。`PanelStateTests.swift` 不在 harness 清单内，新测试本地未跑，只能由 CI 验证。
+  - `swiftc -parse` 两处改动文件通过；`gofmt -l`、`git diff --check`、`check-strings.py`（236 键）通过；`check-project.py` 在 pbxproj 恢复后通过（167 对象；恢复前对两处插入报 FAIL，见核对记录）；命名红线 grep 干净。
+  - 完整单元/UI 测试只能由 CI（Xcode 26.3 / Swift 6.2.4）验证；两条警告（`allowedFileTypes` 弃用、`CoreSupervisor` @Sendable 捕获）按文档意见本轮不动。
+- **遗留与下一步**：等 GPT 答复工程配置调和方案后，再补 pbxproj 修复、提交并走快照推送、推送后 5 分钟查 CI；CI 全绿后才能进第二阶段。未推送、未建标签。
+- **扩展点**：无新增。
+- **提交范围**：两处 Swift 文件与本记录；核对记录在仓库外。
+
+## CI #50 修订 — 门禁调和：测试目标共享源（2026-11-30）
+
+- **完成内容**：
+  - 原样应用 GPT 修订答复的独立补丁（`~/workspace/user/files/build49-ci50-project-gate.patch`，三文件 +10/−4）：`project.pbxproj` 在 `MelonARCTests` 的 Compile Sources 新增两条 PBXBuildFile 记录，复用已有文件引用 `Formatting.swift`（`...010E`）与 `OverviewModel.swift`（`...010F`），新 ID `...0254`/`...0255` 无冲突；`OverviewModel.swift` 新增只读计算属性 `var isRunning: Bool { timer != nil }`（补 `OverviewModelTests.swift:145`、`:156` 读取的缺失属性，`start()`/`stop()` 已维护 `timer`，无须新增标志位）；`scripts/check-project.py` 把共享源集合改为 `services | {"Formatting.swift", "OverviewModel.swift", "PanelRegistry.swift"}`，多编与漏编两项检查共用该集合，文案改为 "shared source"。
+  - 核对记录在仓库外：`~/workspace/projects/melonarc-gpt-answers-ci50-revision-20261130.md`（逐项核实：独立补丁与文档后三处 diff 逐字节相同、前两处 Swift 改动已在 eeb92f2 中无重复、fileRef 与阶段 ID、门禁修订写法、`isRunning` 语义、反例行为实测；文档自报的 96 项本地测试结果未独立复核）。
+  - 上一轮冲突已调和：上一轮按旧文档原样改 pbxproj 会被门禁拒绝（测试目标只能编测试文件与 `Services/` 共享源）；本次门禁与工程同步更新，`check-project.py` 实跑通过。
+- **关键决策及理由**：
+  - 补丁原样应用、不手改：核对全部通过，且门禁反例已行为级验证（临时去掉 `Formatting.swift` 一条即报预期的漏编错误，恢复后通过）。
+  - 门禁放宽方式按 GPT 方案：显式点名三个 UI 文件而非通用放宽，仍按文件名限制其他 UI 文件；后续新增 UI 共享源仍需同步改门禁与工程。
+- **当前状态与实跑结果**：
+  - `check-project.py` 通过（169 对象、32 应用源、29 测试源、1 UI 测试源，与文档自报逐字一致）；`check-strings.py` 通过（236 键、2 种语言）；`git diff --check` 干净；`plutil` 在 Linux 上不存在，替代核对 pbxproj 括号平衡且门禁脚本自身解析通过。
+  - Go：`go build`、`go vet`、`go test ./... -count=1`（17 包过 / 4 跳 / 0 败）、`go test -race ./... -count=1` 全过（本次顺序执行，未复现上一轮并行时的单次 FAIL）。
+  - Swift Linux 工具链 harness：68 项执行，67 过 / 1 败；唯一失败仍是 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的已知 Linux Foundation 行为差异，非产品 bug。`swiftc -parse` 改动的 `OverviewModel.swift` 通过；`gofmt -l` 无输出；命名红线 grep 干净。
+  - 完整 96 项单元测试与 UI 测试只能由 CI（Xcode 26.3 / Swift 6.2.4）验证；两条警告（`allowedFileTypes` 弃用、`CoreSupervisor` @Sendable 捕获）按文档意见本轮不动。
+- **遗留与下一步**：走快照推送（须用户点确认卡）、推送后 5 分钟查 CI；CI 全绿后才能进第二阶段。未推送、未建标签。
+- **扩展点**：无新增；共享源清单仍为显式点名，后续 UI 共享源须同步更新门禁与工程。
+- **提交范围**：三处补丁文件与本记录；核对记录在仓库外。

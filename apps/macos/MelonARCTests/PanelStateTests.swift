@@ -76,4 +76,26 @@ final class PanelStateTests: XCTestCase {
         XCTAssertEqual(model.result(for: "slow")?.phase, .unknown)
         XCTAssertEqual(model.result(for: "good")?.phase, .succeeded)
     }
+
+    func testRefreshWithoutLoaderCallsTheSubscriptionEndpoint() async throws {
+        let server = try LoopbackHTTPServer { request in
+            XCTAssertTrue(request.hasPrefix("POST /v1/subscriptions/demo/refresh "))
+            return LoopbackHTTPServer.Response(status: 401, body: "")
+        }
+        defer { server.stop() }
+        let directory = try TemporaryDirectory()
+        let token = directory.file("api-token")
+        try Data("test-token".utf8).write(to: token)
+        let client = APIClient(address: APIAddress(host: "127.0.0.1", port: Int(server.port)), tokenURL: token)
+        let model = SubscriptionsModel(client: client)
+
+        do {
+            try await model.refreshNow("demo")
+            XCTFail("expected the API's unauthorized response")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+        XCTAssertEqual(model.result(for: "demo")?.phase, .failed)
+        XCTAssertEqual(model.result(for: "demo")?.failure, .unauthorized)
+    }
 }

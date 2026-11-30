@@ -64,6 +64,8 @@ final class OverviewModel: ObservableObject {
         self.configurationLoader = configurationLoader
     }
 
+    var isRunning: Bool { timer != nil }
+
     func start() {
         guard timer == nil, canRefresh else { return }
         refresh()

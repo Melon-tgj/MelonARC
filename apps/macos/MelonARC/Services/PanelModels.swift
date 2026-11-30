@@ -245,7 +245,12 @@ final class SubscriptionsModel: BoundedPanelModel {
         }
         var recordedBusinessFailure = false
         do {
-            let result = try await (refreshLoader?(name) ?? api.refreshSubscription(name))
+            let result: SubscriptionRefreshView
+            if let loader = refreshLoader {
+                result = try await loader(name)
+            } else {
+                result = try await api.refreshSubscription(name)
+            }
             if let code = result.failureCode {
                 let error = APIError.api(code, 200, result.error)
                 await MainActor.run {

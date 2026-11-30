@@ -75,6 +75,8 @@
 		1A000000000000000000024F /* ProxyDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000013D /* ProxyDraft.swift */; };
 		1A0000000000000000000251 /* ProxyDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000013D /* ProxyDraft.swift */; };
 		1A0000000000000000000253 /* OverviewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000013F /* OverviewModelTests.swift */; };
+		1A0000000000000000000254 /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000010E /* Formatting.swift */; };
+		1A0000000000000000000255 /* OverviewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000000000000000000010F /* OverviewModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -530,6 +532,8 @@
 				1A000000000000000000024D /* ReleaseUpdateTests.swift in Sources */,
 				1A0000000000000000000251 /* ProxyDraft.swift in Sources */,
 				1A0000000000000000000253 /* OverviewModelTests.swift in Sources */,
+				1A0000000000000000000254 /* Formatting.swift in Sources */,
+				1A0000000000000000000255 /* OverviewModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

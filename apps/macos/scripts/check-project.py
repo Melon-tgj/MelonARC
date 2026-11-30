@@ -237,7 +237,7 @@ def main() -> int:
     }
     expected_tests = {path.name for path in (ROOT / "MelonARCTests").glob("*.swift")}
     services = {path.name for path in (ROOT / "MelonARC" / "Services").glob("*.swift")}
-    registry = {"PanelRegistry.swift"}
+    shared_sources = services | {"Formatting.swift", "OverviewModel.swift", "PanelRegistry.swift"}
 
     missing_app = expected_app - app_sources
     for name in sorted(missing_app):
@@ -249,10 +249,10 @@ def main() -> int:
     missing_tests = expected_tests - test_sources
     for name in sorted(missing_tests):
         failures.append(f"{name} is not compiled by the test target")
-    unexpected_tests = test_sources - expected_tests - services - registry
+    unexpected_tests = test_sources - expected_tests - shared_sources
     for name in sorted(unexpected_tests):
-        failures.append(f"{name} is compiled by the test target but is not a test or a shared service")
-    for name in sorted(services | registry):
+        failures.append(f"{name} is compiled by the test target but is not a test or a shared source")
+    for name in sorted(shared_sources):
         if name not in test_sources:
             failures.append(f"{name} is a shared source but the test target does not compile it")
 
