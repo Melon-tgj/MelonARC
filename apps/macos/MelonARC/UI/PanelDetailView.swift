@@ -130,17 +130,28 @@ private struct SubscriptionDetailView: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
+                    SubscriptionRefreshResultView(record: model.result(for: name))
+                    if let record = model.result(for: name),
+                       record.phase == .failed || record.phase == .unknown {
+                        Text(Localization.format(
+                            "subscriptions.kept",
+                            String(subscription.nodes),
+                            subscription.fetchedAt ?? Localization.text("common.none")
+                        ))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
                 }
                 Button {
                     Task { await refresh() }
                 } label: {
-                    if refreshing {
+                    if refreshing || model.result(for: name)?.phase == .refreshing {
                         ProgressView().controlSize(.small)
                     } else {
                         Text(Localization.text("subscriptions.refresh"))
                     }
                 }
-                .disabled(refreshing || model.refreshing.contains(name))
+                .disabled(refreshing || model.result(for: name)?.phase == .refreshing)
             } header: {
                 Text(Localization.text("detail.subscription.summary"))
             }

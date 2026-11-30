@@ -8152,3 +8152,99 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **提交范围**：① 四份 README + 发布草稿；② 两个 macOS 构建脚本 + 本文档。
   任务简报 `.f3-brief.md` 在两笔提交后删除，不进仓库；`dist-release/` 是构建
   输出且已被 gitignore，不提交；未推送、未建标签、未发布。
+
+## 阶段 B49-1 — Build 49 修复第一阶段：F02/F03/F04（2026-11-30）
+
+- **完成内容**：
+  - F02 系统代理草稿：`Services/ProxyDraft.swift` 保存最近回读值、编辑起点、
+    实际接管状态、核心 PID/启动时间与配置来源。干净草稿跟随轮询；编辑中的
+    草稿不被覆盖；同一旧配置重复返回不打断输入；核心实例或配置来源变化且
+    仍有未保存意图时要求再次确认。`SettingsView` 打开面板即主动读取，并按
+    草稿状态显示「应用中 / 已生效 / 待确认 / 未保存」。
+  - F02 写入闭环：`AppEnvironment.setSystemProxy` 同时接受配置更新与重载返回
+    的重启意图；需要重启时等待新核心 `running` 且 PID/启动时间变化，再以最多
+    5 秒重试读取已认证配置，最后核对回读值与请求一致。重启失败、超时、回读
+    失败与值不符分别给出稳定错误码；回读期间不重复写盘、不重复重启。
+  - F03 概览轮询：`OverviewModel` 内建可单测的 `RefreshGate`，`start` / `stop`
+    / `refresh` 共用代次与占用入口；`stop` 停表、失效旧代次并释放占用；旧任务
+    回调先核对代次，过期则不写结果也不释放当前占用。状态与配置仍并发读取，
+    两路错误和最后成功时间保留。新增 `OverviewModelTests.swift` 覆盖晚到成功、
+    20 轮开始/停止/重开、重复开始只一个定时器、连续停止与缺令牌双路错误。
+  - F04 手动刷新：`APIClient.refreshSubscription` 使用 35 秒请求预算，普通读取
+    仍为 5 秒；传输错误保留超时/连接失败类别并在呈现时映射文案。核心增加稳定
+    原因码 `source_timeout` / `upstream_status` / `source_failed` /
+    `reload_failed`，以可选 `error_code` 随 HTTP 200 的刷新结果返回；旧核心缺
+    字段时回退「订阅源刷新失败」并展示脱敏详情。`SubscriptionsModel` 按订阅名
+    保存刷新记录，列表与详情共享，同一订阅不重复发起，其他订阅仍可操作；失败
+    或状态未知时保留并展示旧节点与最后成功时间。
+  - 新增文案均进 `Localizable.xcstrings` 中英文；新增 Swift 文件登记到应用与
+    测试目标；`check-strings.py` 的运行时错误码清单同步扩充。
+- **关键决策及理由**：
+  - 草稿合并逻辑提成值类型而不是塞进 SwiftUI `View`，是为了让三轮轮询与外部
+    改值能在 Linux Foundation 测试里复现，UI 只负责呈现。
+  - 需要重启时先看进程身份与状态再看配置，而不是收到 200 就回报生效；这样
+    不会把旧进程或未认证窗口误认为接管成功，也不会因回读短暂无响应重复重启。
+  - F03 把代次和占用封装成同一模型内的 `RefreshGate`，不新增跨文件抽象，符合
+    本阶段最小改动；测试通过注入完成闭包驱动，真实定时器只留一条集成断言。
+  - F04 先给核心类型码、客户端再按码显示精确原因；旧核心仍可用，且自由文本
+    经 URL 脱敏后才进入界面。HTTP 200 携带业务错误与传输失败走不同分支，避免
+    把订阅源 503 误报成核心离线；客户端超时标为「未知」而不是「核心已停」。
+- **当前状态与实跑结果**：
+  - Go：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+    `go test -race ./... -count=1` 全部通过；逐包 JSON 汇总为 1378 pass /
+    0 fail / 21 skip，跳过项仍是沙箱 seccomp 禁止未连接 UDP 套接字的已知限制。
+  - Swift Linux 工具链 harness：64 项执行，63 过 / 1 败；唯一失败仍是
+    `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`
+    的 Linux Foundation 进程终止/主队列行为差异，非产品 bug，macOS CI 基线全绿。
+    新增 Foundation 层用例全部通过；SwiftUI / AppKit / Combine / XCUITest 本地
+    不存在，未声称编译或跑过 UI 测试。
+  - `check-project.py`、`check-strings.py`、字符串目录 JSON 解析、`gofmt -l .`、
+    `git diff --check`、`bash -n` 与 Swift 源文件 `swiftc -parse` 均通过。
+- **遗留与下一步**：`SidecarTests.swift` 的 7 秒受控订阅源、真实系统代理接管、
+  主窗口关闭/重开与界面用例只能由推送后的 macOS CI 或独立 VM 验收；本阶段
+  未添加 Sidecar 用例，也未改 `.github/workflows/ci.yml`，未推送、未建标签。
+  下一步先本地提交，再由 Muse 走快照流程推送并确认 CI 全绿，之后继续 Build 49
+  后续阶段。
+- **扩展点**：`ProxyDraft` 与 `RefreshGate` 均为独立值类型，今后其他需重启的
+  设置可复用草稿与就绪判断；稳定 `error_code` 与按订阅名索引的结果字典便于
+  新增订阅源诊断类型和面板复用；文案继续走键值目录，不写死面板数量或协议清单。
+- **提交范围**：本阶段代码、测试、工程/文案登记与 DEVLOG；简报 `.b49-s1-brief.md`
+  和方案副本 `.b49-scheme.md` 在提交前删除，不进仓库。
+
+## 阶段 B49-1 补测附记 — 慢源刷新与代理重启回归（2026-11-30）
+
+- **完成内容**：只加测试代码，未改产品代码、Go 代码、界面、文案、工程配置或 CI。
+  - F04：`SidecarTests.swift` 增加 6 项用例。7 秒受控源一次刷新成功且节点有效，
+    证明 35 秒刷新预算生效（旧 5 秒预算必超时）；503 单独断言
+    `upstream_status` 而不是核心离线；失败后旧节点与最后成功时间保留；
+    无缓存分支用刷新响应模型断言「无节点且失败原因明确」；连接拒绝保留传输错误
+    类别；24 秒慢源在核心 20 秒抓取期限上返回 `source_timeout`（该期限比 30 秒
+    处理上下文与 35 秒客户端预算都小，是可测的最近端）。受控源由
+    `TestSupport.swift` 新增的环回 HTTP 夹具提供，端口由系统分配。
+  - F02：`CoreSupervisorTests.swift` 增加 3 项用例，覆盖旧进程读数与替换判定、
+    重启后新 PID/启动时间且 `running` 才回报就绪、重启失败后稳定原因码与草稿
+    保留、回读值不符时草稿仍可重试且不额外重启；`APIModelsTests.swift` 增加
+    草稿连续三轮收到同一旧配置仍保持用户输入的用例。
+- **当前状态与实跑结果**：
+  - Go：`go build ./...`、`go vet ./...`、`go test ./... -count=1`、
+    `go test -race ./... -count=1` 全过；逐测试 JSON 汇总为 1378 过 / 0 败 /
+    21 跳，跳过仍是沙箱 seccomp 禁止未连接 UDP 套接字的已知限制。
+  - Swift Linux harness（`~/workspace/projects/melonarc-linux-tests/run.sh`）：
+    68 项执行，67 过 / 1 败；唯一失败仍是 B49-1 已有的
+    `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`
+    的 Linux Foundation 行为差异，非产品 bug。新增 4 项 Foundation 层用例全过。
+  - 为核对 Sidecar 代码，临时副本 harness 额外编译了 `SidecarTests.swift`，并把
+    `MELONARC_TEST_CORE` 指向本地 Go 核心：10 项 Sidecar 用例全过（含 6 项新增），
+    整个临时套件 78 项中 77 过 / 1 败（同一已知 Linux 失败）。该临时副本不属于仓库。
+  - `gofmt -l .`、`git diff --check`、`check-project.py`、命名红线 grep 均干净；
+    未新增文案，故未改字符串目录。本机无 Xcode，未声称编译或跑过 UI 测试。
+- **遗留与缺口**：`AppEnvironment` 是私有单例且持有具体 `APIClient`，不改产品代码
+  无法注入替身，因此其自身的等待/重试路径未被直接覆盖；本附记只在监管器与客户端
+  层面覆盖等价 observables（进程身份、状态、认证回读、草稿状态），5 秒回读重试
+  与「不重复写盘」仍需 CI/独立环境验证。无缓存分支无法由真实核心驱动（核心拒绝
+  启动既无源又无缓存的订阅），只做响应模型断言。真实系统代理接管与界面用例留待
+  macOS CI / 独立 VM。未推送、未建标签。
+- **扩展点**：`LoopbackHTTPServer` 是可复用的测试夹具，后续受控源、失败源与
+  重启回读用例可直接注入不同响应与延迟；产品侧扩展点未变。
+- **提交范围**：4 个测试文件与本附记；简报 `.b49-s1-supplement-brief.md`、方案副本
+  `.b49-scheme-copy.md` 与核对记录副本 `.b49-verify-copy.md` 在提交前删除，不进仓库。

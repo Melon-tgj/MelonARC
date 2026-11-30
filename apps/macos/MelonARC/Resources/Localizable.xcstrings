@@ -7,6 +7,66 @@
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅刷新失败" } }
       }
     },
+    "error.request_timeout": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The request timed out" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请求超时" } }
+      }
+    },
+    "error.connection_refused": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not reach the core" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法连接到核心" } }
+      }
+    },
+    "error.source_timeout": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The subscription source timed out" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源请求超时" } }
+      }
+    },
+    "error.upstream_status": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The subscription source returned an error status" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源返回错误状态" } }
+      }
+    },
+    "error.source_failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The subscription source could not be fetched" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源获取失败" } }
+      }
+    },
+    "error.reload_failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The refreshed nodes could not be applied" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "刷新后的节点未能生效" } }
+      }
+    },
+    "error.proxy_restart_timeout": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The core did not restart in time" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心未能及时重启" } }
+      }
+    },
+    "error.proxy_restart_failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The core restart failed" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心重启失败" } }
+      }
+    },
+    "error.proxy_readback_mismatch": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The proxy state did not match the request" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代理状态与所请求的不一致" } }
+      }
+    },
+    "error.proxy_readback_failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The proxy state could not be confirmed" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法确认代理状态" } }
+      }
+    },
     "connections.empty.title": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "No connection history" } },
@@ -1759,6 +1819,38 @@
         }
       }
     },
+    "subscriptions.result_unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh outcome is unknown; the previous nodes are still in use"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新结果未知，仍在使用原有节点"
+          }
+        }
+      }
+    },
+    "subscriptions.kept": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept %@ nodes, last fetched %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留 %@ 个节点，上次获取于 %@"
+          }
+        }
+      }
+    },
     "rules.total": {
       "localizations": {
         "en": {
@@ -1851,6 +1943,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "接管系统代理"
+          }
+        }
+      }
+    },
+    "settings.proxy.applying": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the core to confirm the change"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待核心确认变更"
+          }
+        }
+      }
+    },
+    "settings.proxy.applied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core confirmed this change"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心已确认此变更"
+          }
+        }
+      }
+    },
+    "settings.proxy.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core changed while this edit was open; save again to confirm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑期间核心发生了变化，请再次保存以确认"
+          }
+        }
+      }
+    },
+    "settings.proxy.unsaved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved change"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存的变更"
           }
         }
       }

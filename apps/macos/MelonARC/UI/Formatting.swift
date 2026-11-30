@@ -48,4 +48,13 @@ enum Formatting {
         guard parts.count > 4 else { return value }
         return "…/" + parts.suffix(3).joined(separator: "/")
     }
+
+    static func redactedDetail(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        guard let pattern = try? NSRegularExpression(pattern: #"[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+"#) else {
+            return value
+        }
+        let span = NSRange(value.startIndex..., in: value)
+        return pattern.stringByReplacingMatches(in: value, range: span, withTemplate: "[URL]")
+    }
 }

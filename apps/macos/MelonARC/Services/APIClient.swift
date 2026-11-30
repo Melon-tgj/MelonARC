@@ -37,6 +37,12 @@ enum APIEndpoint: String, CaseIterable {
     }
 }
 
+enum TransportFailure: String, Equatable {
+    case timedOut
+    case connectionRefused
+    case other
+}
+
 /// A call that could not be completed.
 ///
 /// `code` is the stable name the interface translates; `detail` is the English
@@ -48,6 +54,8 @@ enum APIError: Error, Equatable, LocalizedError {
     case unauthorized
     /// Nothing is listening, or the connection died.
     case unreachable(String)
+    /// The transport kept its own reason; the interface decides what it means.
+    case transport(TransportFailure, String)
     /// The core answered, but not with the expected body.
     case status(Int, String?)
     /// The core answered with a structured error of its own.
@@ -60,6 +68,12 @@ enum APIError: Error, Equatable, LocalizedError {
         case .tokenMissing: return "token_missing"
         case .unauthorized: return "unauthorized"
         case .unreachable: return "unreachable"
+        case .transport(let kind, _):
+            switch kind {
+            case .timedOut: return "request_timeout"
+            case .connectionRefused: return "connection_refused"
+            case .other: return "unreachable"
+            }
         case .status: return "http_status"
         case .api(let code, _, _): return code
         case .decoding: return "decoding"
@@ -74,6 +88,8 @@ enum APIError: Error, Equatable, LocalizedError {
             return "the core rejected the bearer token with 401"
         case .unreachable(let detail):
             return "the core did not answer: \(detail)"
+        case .transport(let kind, let detail):
+            return "the request failed (\(kind.rawValue)): \(detail)"
         case .status(let code, let apiCode):
             let suffix = apiCode.map { " (\($0))" } ?? ""
             return "the core answered with HTTP \(code)\(suffix)"
@@ -189,7 +205,7 @@ final class APIClient {
     }
 
     func refreshSubscription(_ name: String) async throws -> SubscriptionRefreshView {
-        try await send(.post, APIEndpoint.subscriptionRefresh(name))
+        try await send(.post, APIEndpoint.subscriptionRefresh(name), timeout: 35)
     }
 
     func subscriptionSkipped(_ name: String, offset: Int, limit: Int) async throws -> SubscriptionSkippedView {
@@ -254,7 +270,7 @@ final class APIClient {
             data = result.0
             response = result.1
         } catch let error as URLError {
-            throw APIError.unreachable(error.localizedDescription)
+            throw APIError.transport(Self.transportFailure(error), error.localizedDescription)
         } catch {
             throw APIError.unreachable(error.localizedDescription)
         }
@@ -277,6 +293,14 @@ final class APIClient {
                 throw APIError.api(envelope.error.code, http.statusCode, envelope.error.message)
             }
             throw APIError.status(http.statusCode, nil)
+        }
+    }
+
+    static func transportFailure(_ error: URLError) -> TransportFailure {
+        switch error.code {
+        case .timedOut: return .timedOut
+        case .cannotConnectToHost: return .connectionRefused
+        default: return .other
         }
     }
 

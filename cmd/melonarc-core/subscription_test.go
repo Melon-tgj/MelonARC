@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -253,6 +254,71 @@ func TestSubscriptionRefreshKeepsThePinnedMember(t *testing.T) {
 	}
 	if got := last.Active(); got != "airport/NodeC" {
 		t.Fatalf("with the pinned node gone the group routes to %q, want the remaining member", got)
+	}
+}
+
+// TestSubscriptionRefreshCarriesReasonCodes drives the provider method itself:
+// an upstream status reaches the view from the manager's status, while a reload
+// that cannot install changed nodes replaces it with the reload code. Both
+// answers keep the previous behaviour of an HTTP 200 with error text.
+func TestSubscriptionRefreshCarriesReasonCodes(t *testing.T) {
+	type providerResponse struct {
+		status int
+		body   string
+	}
+	good := "ss://YWVzLTI1Ni1nY206c2VjcmV0@node.example.com:8388#NodeA\n"
+	changed := "ss://YWVzLTI1Ni1nY206c2VjcmV0@node.example.com:8388#NodeB\n"
+	var current atomic.Value
+	current.Store(providerResponse{status: http.StatusOK, body: good})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		response := current.Load().(providerResponse)
+		if response.status != http.StatusOK {
+			http.Error(w, "down", response.status)
+			return
+		}
+		_, _ = io.WriteString(w, response.body)
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	cfg, err := config.Parse([]byte(subscriptionConfig(freePort(t), server.URL)))
+	if err != nil {
+		t.Fatalf("parse configuration: %v", err)
+	}
+	subs := subscription.New(subscription.Options{})
+	if err := subs.Import(ctx, cfg); err != nil {
+		t.Fatalf("import subscriptions: %v", err)
+	}
+	state := &daemonState{cfg: cfg, subs: subs}
+	state.reload = func(context.Context) (api.ReloadView, error) {
+		return api.ReloadView{}, errors.New("reload refused")
+	}
+
+	current.Store(providerResponse{status: http.StatusServiceUnavailable})
+	view, err := state.RefreshSubscription(ctx, "airport")
+	if err != nil {
+		t.Fatalf("refresh with a failing source: %v", err)
+	}
+	if view.ErrorCode != subscription.UpstreamStatus || !strings.Contains(view.Error, "503") {
+		t.Fatalf("view = %+v, want the upstream status code and text", view)
+	}
+	if view.Refreshed || view.Reloaded || view.Nodes != 1 {
+		t.Fatalf("view = %+v, want a kept refresh of one node", view)
+	}
+
+	current.Store(providerResponse{status: http.StatusOK, body: changed})
+	view, err = state.RefreshSubscription(ctx, "airport")
+	if err != nil {
+		t.Fatalf("refresh with a failing reload: %v", err)
+	}
+	if view.ErrorCode != subscription.ReloadFailed || view.Error != "reload refused" {
+		t.Fatalf("view = %+v, want the reload code and text", view)
+	}
+	if !view.Refreshed || view.Reloaded {
+		t.Fatalf("view = %+v, want refreshed nodes that were not installed", view)
+	}
+	if status, ok := subs.Status("airport"); !ok || status.ErrorCode != "" {
+		t.Fatalf("manager status = %+v, want the successful fetch to clear its code", status)
 	}
 }
 

@@ -298,6 +298,45 @@ func TestSubscriptionRefreshFailureStaysInTheView(t *testing.T) {
 	}
 }
 
+// TestSubscriptionRefreshErrorCodeIsOptional pins the wire contract: the
+// stable reason is serialized when present and absent when there was no failure
+// (or the core is too old to report one).
+func TestSubscriptionRefreshErrorCodeIsOptional(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code string
+		want bool
+	}{
+		{name: "set", code: "upstream_status", want: true},
+		{name: "empty", code: "", want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakeProvider{refresh: SubscriptionRefreshView{
+				Nodes: 12, Error: "the server answered 503 Service Unavailable",
+				ErrorCode: tc.code,
+			}}
+			s := newTestServer(t, p)
+			rec := post(t, s, "/v1/subscriptions/airport/refresh", "test-token", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+			}
+			raw := rec.Body.String()
+			want := `"error_code":"upstream_status"`
+			if tc.want {
+				if !strings.Contains(raw, want) {
+					t.Fatalf("response has no error code: %s", raw)
+				}
+			} else if strings.Contains(raw, `"error_code"`) {
+				t.Fatalf("an empty error code was serialized: %s", raw)
+			}
+			body := decode[SubscriptionRefreshView](t, rec)
+			if body.ErrorCode != tc.code {
+				t.Fatalf("error code = %q, want %q", body.ErrorCode, tc.code)
+			}
+		})
+	}
+}
+
 // TestSubscriptionRefreshReportsProviderErrors keeps the error shape of the
 // other write endpoints: a name the daemon does not know is a JSON 404.
 func TestSubscriptionRefreshReportsProviderErrors(t *testing.T) {

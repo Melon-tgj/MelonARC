@@ -205,6 +205,13 @@ struct SubscriptionRefreshView: Decodable, Equatable {
     let fetchedAt: String?
     let attempts: Int
     let error: String?
+    let errorCode: String?
+
+    var failureCode: String? {
+        if let errorCode, !errorCode.isEmpty { return errorCode }
+        if let error, !error.isEmpty { return "subscription_refresh_failed" }
+        return nil
+    }
 }
 
 /// One carried connection, from `GET /v1/history/connections`.

@@ -1,5 +1,42 @@
 import SwiftUI
 
+struct SubscriptionRefreshResultView: View {
+    let record: SubscriptionRefreshRecord?
+
+    private var reason: String {
+        Localization.text("error.\(record?.failure?.code ?? "subscription_refresh_failed")")
+    }
+
+    var body: some View {
+        if let record, record.phase != .refreshing {
+            VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
+                switch record.phase {
+                case .refreshing:
+                    EmptyView()
+                case .succeeded:
+                    Text(Localization.format("subscriptions.result", String(record.view?.nodes ?? 0)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                case .unknown:
+                    Text(Localization.text("subscriptions.result_unknown"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                case .failed:
+                    Text(Localization.format("subscriptions.result_failed", reason))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    if let detail = Formatting.redactedDetail(record.failure?.detail ?? record.view?.error) {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct ShortListRange: PreferenceKey {
     static var defaultValue: ClosedRange<CGFloat>? { nil }
 
@@ -258,18 +295,21 @@ struct SubscriptionsView: View {
                                                 .font(.caption)
                                                 .foregroundStyle(.orange)
                                         }
-                                        if let result = model.lastResult, result.subscription == subscription.name {
+                                        SubscriptionRefreshResultView(record: model.result(for: subscription.name))
+                                        if let record = model.result(for: subscription.name),
+                                           record.phase == .failed || record.phase == .unknown {
                                             Text(Localization.format(
-                                                result.error == nil ? "subscriptions.result" : "subscriptions.result_failed",
-                                                result.error ?? String(result.nodes)
+                                                "subscriptions.kept",
+                                                String(subscription.nodes),
+                                                subscription.fetchedAt ?? Localization.text("common.none")
                                             ))
-                                            .font(.caption)
-                                            .foregroundStyle(result.error == nil ? Color.secondary : Color.orange)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
                                         }
                                     }
                                 }
                                 Spacer(minLength: 0)
-                                if model.refreshing.contains(subscription.name) {
+                                if model.result(for: subscription.name)?.phase == .refreshing {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
@@ -282,7 +322,7 @@ struct SubscriptionsView: View {
                                         }
                                     }
                                 }
-                                .disabled(model.refreshing.contains(subscription.name))
+                                .disabled(model.result(for: subscription.name)?.phase == .refreshing)
                             }
                             .modifier(PanelRowInsets())
                         }

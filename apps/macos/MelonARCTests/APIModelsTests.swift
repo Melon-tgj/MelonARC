@@ -76,4 +76,122 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(object?["url"] as? String, "https://example.org/feed")
         XCTAssertEqual(object?["interval_seconds"] as? Int, 21600)
     }
+
+    func testRefreshFailureCodesDecodeWithAFallback() throws {
+        let coded = """
+        {"subscription":"demo","refreshed":false,"reloaded":false,"nodes":3,
+         "skipped":0,"fetched_at":"2026-11-30T00:00:00Z","attempts":2,
+         "error":"the server answered 503 Service Unavailable","error_code":"upstream_status"}
+        """
+        let view = try decoder().decode(SubscriptionRefreshView.self, from: Data(coded.utf8))
+        XCTAssertEqual(view.failureCode, "upstream_status")
+
+        let old = """
+        {"subscription":"demo","refreshed":false,"reloaded":false,"nodes":3,
+         "skipped":0,"attempts":2,"error":"the server answered 503 Service Unavailable"}
+        """
+        let legacy = try decoder().decode(SubscriptionRefreshView.self, from: Data(old.utf8))
+        XCTAssertEqual(legacy.failureCode, "subscription_refresh_failed")
+
+        let clean = """
+        {"subscription":"demo","refreshed":true,"reloaded":true,"nodes":3,
+         "skipped":0,"attempts":2}
+        """
+        let success = try decoder().decode(SubscriptionRefreshView.self, from: Data(clean.utf8))
+        XCTAssertNil(success.failureCode)
+    }
+
+    func testTransportFailuresKeepTheirCategory() {
+        XCTAssertEqual(APIError.transport(.timedOut, "detail").code, "request_timeout")
+        XCTAssertEqual(APIError.transport(.connectionRefused, "detail").code, "connection_refused")
+        XCTAssertEqual(APIError.transport(.other, "detail").code, "unreachable")
+        XCTAssertEqual(APIClient.transportFailure(URLError(.timedOut)), .timedOut)
+        XCTAssertEqual(APIClient.transportFailure(URLError(.cannotConnectToHost)), .connectionRefused)
+    }
+
+    func testErrorDetailsAreRedactedBeforeDisplay() {
+        XCTAssertEqual(
+            Formatting.redactedDetail("request failed: Get \"https://user:secret@example.org/feed\": timed out"),
+            "request failed: Get \"[URL]\": timed out"
+        )
+        XCTAssertNil(Formatting.redactedDetail(nil))
+    }
+
+    func testProxyDraftKeepsAnEditUntilTheCoreConfirmsIt() throws {
+        func configuration(_ enabled: Bool, state: SystemProxyState) throws -> ConfigurationView {
+            let raw = """
+            {"system_proxy":\(enabled),"system_proxy_state":{"state":"\(state.rawValue)"},"pending_restart":[]}
+            """
+            return try decoder().decode(ConfigurationView.self, from: Data(raw.utf8))
+        }
+
+        let off = try configuration(false, state: .off)
+        let on = try configuration(true, state: .applied)
+        let first = CoreIdentity(pid: 1, startedAt: Date(timeIntervalSince1970: 1))
+        let second = CoreIdentity(pid: 2, startedAt: Date(timeIntervalSince1970: 2))
+
+        var draft = ProxyDraft()
+        XCTAssertFalse(draft.hasConfiguration)
+        draft.observe(off, identity: first, source: "off|off")
+        XCTAssertFalse(draft.enabled)
+        XCTAssertTrue(draft.canSave == false)
+
+        draft.edit(true)
+        XCTAssertTrue(draft.isDirty)
+        draft.observe(off, identity: first, source: "off|off")
+        XCTAssertTrue(draft.enabled)
+        XCTAssertFalse(draft.needsConfirmation)
+
+        draft.observe(on, identity: second, source: "on|applied")
+        XCTAssertTrue(draft.needsConfirmation)
+        XCTAssertTrue(draft.canSave)
+
+        draft.edit(true)
+        XCTAssertTrue(draft.needsConfirmation)
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(draft.beginApply(), true)
+        XCTAssertEqual(draft.phase, .applying)
+        draft.finishApply(on, identity: second, source: "on|applied")
+        XCTAssertEqual(draft.phase, .applied)
+        XCTAssertFalse(draft.needsConfirmation)
+        XCTAssertFalse(draft.isDirty)
+    }
+
+    func testAnEditedProxyDraftSurvivesThreeRoundsOfTheSameOldConfiguration() throws {
+        let rawOff = #"{"system_proxy":false,"system_proxy_state":{"state":"off"},"pending_restart":[]}"#
+        let rawOn = #"{"system_proxy":true,"system_proxy_state":{"state":"applied"},"pending_restart":[]}"#
+        let off = try decoder().decode(ConfigurationView.self, from: Data(rawOff.utf8))
+        let on = try decoder().decode(ConfigurationView.self, from: Data(rawOn.utf8))
+        let identity = CoreIdentity(pid: 1, startedAt: Date(timeIntervalSince1970: 1))
+        var draft = ProxyDraft()
+
+        draft.observe(off, identity: identity, source: "off|off")
+        draft.edit(true)
+        for _ in 0..<3 {
+            draft.observe(off, identity: identity, source: "off|off")
+            XCTAssertTrue(draft.enabled)
+            XCTAssertTrue(draft.isDirty)
+            XCTAssertFalse(draft.needsConfirmation)
+            XCTAssertTrue(draft.canSave)
+        }
+        XCTAssertTrue(draft.enabled, "three rounds of the same old readout must not erase the input")
+
+        draft.observe(on, identity: identity, source: "off|off")
+        XCTAssertTrue(draft.enabled)
+        XCTAssertFalse(draft.isDirty)
+        XCTAssertFalse(draft.needsConfirmation)
+    }
+
+    func testACleanProxyDraftFollowsExternalChanges() throws {
+        let rawOff = #"{"system_proxy":false,"system_proxy_state":{"state":"off"},"pending_restart":[]}"#
+        let rawOn = #"{"system_proxy":true,"system_proxy_state":{"state":"applied"},"pending_restart":[]}"#
+        let off = try decoder().decode(ConfigurationView.self, from: Data(rawOff.utf8))
+        let on = try decoder().decode(ConfigurationView.self, from: Data(rawOn.utf8))
+        var draft = ProxyDraft()
+        draft.observe(off, identity: nil, source: "off")
+        XCTAssertFalse(draft.enabled)
+        draft.observe(on, identity: nil, source: "on")
+        XCTAssertTrue(draft.enabled)
+        XCTAssertFalse(draft.isDirty)
+    }
 }

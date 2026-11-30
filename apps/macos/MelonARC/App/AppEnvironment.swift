@@ -227,25 +227,66 @@ final class AppEnvironment: ObservableObject {
 
     /// Writes the proxy setting, reloads, and then restarts only if the daemon
     /// says the change cannot take effect in this process. The boolean the
-    /// interface keeps comes from a fresh configuration read, not from the
-    /// request that was sent.
+    /// interface keeps comes from a fresh configuration read of the new process,
+    /// never from the request that was sent.
     @discardableResult
     func setSystemProxy(_ enabled: Bool) async throws -> ConfigurationView {
-        guard let apiClient else {
-            throw APIError.unreachable("the API client is not available")
+        guard let apiClient, let supervisor else {
+            throw APIError.unreachable("the API client or the core supervisor is not available")
         }
-        _ = try await apiClient.updateConfiguration(
+        let previous = supervisor.snapshot
+        let update = try await apiClient.updateConfiguration(
             ConfigUpdateRequest(logLevel: nil, systemProxy: enabled)
         )
         let reload = try await apiClient.reloadConfiguration()
-        if reload.pendingRestart.contains("system-proxy") {
+        if reload.pendingRestart.contains("system-proxy") || update.restartRequired.contains("system-proxy") {
             restartCore()
+            try await waitForNewCore(after: previous, supervisor: supervisor)
         }
-        let current = try await apiClient.configuration()
+        let current = try await readConfiguration(apiClient)
+        guard current.systemProxy == enabled else {
+            throw APIError.api(
+                "proxy_readback_mismatch",
+                200,
+                "the core reported \(current.systemProxy) instead of \(enabled)"
+            )
+        }
         await MainActor.run {
             overview.refresh()
         }
         return current
+    }
+
+    private func waitForNewCore(after previous: CoreSnapshot, supervisor: CoreSupervisor) async throws {
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            let snapshot = supervisor.snapshot
+            let replaced = snapshot.pid != previous.pid || snapshot.startedAt != previous.startedAt
+            if replaced && snapshot.state == .running { return }
+            if replaced && snapshot.state == .crashed {
+                throw APIError.api("proxy_restart_failed", 0, snapshot.failure?.detail)
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw APIError.api("proxy_restart_timeout", 0, nil)
+    }
+
+    private func readConfiguration(_ client: APIClient) async throws -> ConfigurationView {
+        let deadline = Date().addingTimeInterval(5)
+        var lastError: Error?
+        while true {
+            do {
+                return try await client.configuration()
+            } catch {
+                lastError = error
+                guard Date() < deadline else { break }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+        if let error = lastError {
+            throw error
+        }
+        throw APIError.api("proxy_readback_failed", 0, nil)
     }
 
     // MARK: - Presentation

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -342,6 +343,107 @@ func TestRefreshNowReportsAKeptFailure(t *testing.T) {
 	}
 	if status.Nodes != 1 || status.Error == "" {
 		t.Fatalf("status = %+v", status)
+	}
+}
+
+// deadlineTransport answers the first request from a real provider, then waits
+// for the client's deadline on later ones. It drives the timeout path without a
+// sleeping provider fixture whose timing would depend on the machine.
+type deadlineTransport struct {
+	calls atomic.Int32
+	base  http.RoundTripper
+}
+
+func (t *deadlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.calls.Add(1) == 1 {
+		return t.base.RoundTrip(req)
+	}
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+// TestRefreshNowReportsUpstreamStatus checks that an HTTP failure is a kept
+// failure with a stable code, and that a later success clears the code.
+func TestRefreshNowReportsUpstreamStatus(t *testing.T) {
+	var good atomic.Bool
+	good.Store(true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !good.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, testLink)
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	mgr := New(Options{})
+	if err := mgr.Import(ctx, testConfig(t, server.URL)); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if initial, ok := mgr.Status("airport"); !ok || initial.ErrorCode != "" {
+		t.Fatalf("successful import status = %+v, want no error code", initial)
+	}
+
+	good.Store(false)
+	status, changed, err := mgr.RefreshNow(ctx, "airport")
+	if err != nil {
+		t.Fatalf("refresh now: %v", err)
+	}
+	if changed || status.Nodes != 1 {
+		t.Fatalf("status = %+v, changed = %v, want the previous node kept", status, changed)
+	}
+	if !strings.Contains(status.Error, "503") {
+		t.Fatalf("error = %q, want the upstream status", status.Error)
+	}
+	if status.ErrorCode != UpstreamStatus {
+		t.Fatalf("error code = %q, want %q", status.ErrorCode, UpstreamStatus)
+	}
+	if recorded, ok := mgr.Status("airport"); !ok || recorded.ErrorCode != UpstreamStatus {
+		t.Fatalf("recorded status = %+v, want the upstream status code", recorded)
+	}
+
+	good.Store(true)
+	status, _, err = mgr.RefreshNow(ctx, "airport")
+	if err != nil {
+		t.Fatalf("refresh now after recovery: %v", err)
+	}
+	if status.Error != "" || status.ErrorCode != "" {
+		t.Fatalf("status = %+v, want a clean refresh", status)
+	}
+}
+
+// TestRefreshNowReportsSourceTimeout checks that a client deadline is reported
+// as a source timeout through the same status a caller reads after a manual
+// refresh, while the previous nodes stay in force.
+func TestRefreshNowReportsSourceTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, testLink)
+	}))
+	defer server.Close()
+
+	transport := &deadlineTransport{base: http.DefaultTransport}
+	mgr := New(Options{Client: &http.Client{Timeout: 50 * time.Millisecond, Transport: transport}})
+	ctx := context.Background()
+	if err := mgr.Import(ctx, testConfig(t, server.URL)); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	status, changed, err := mgr.RefreshNow(ctx, "airport")
+	if err != nil {
+		t.Fatalf("refresh now: %v", err)
+	}
+	if changed || status.Nodes != 1 {
+		t.Fatalf("status = %+v, changed = %v, want the previous node kept", status, changed)
+	}
+	if !strings.Contains(status.Error, "request failed:") {
+		t.Fatalf("error = %q, want the wrapped transport failure", status.Error)
+	}
+	if status.ErrorCode != SourceTimeout {
+		t.Fatalf("error code = %q, want %q", status.ErrorCode, SourceTimeout)
+	}
+	if recorded, ok := mgr.Status("airport"); !ok || recorded.ErrorCode != SourceTimeout {
+		t.Fatalf("recorded status = %+v, want the timeout code", recorded)
 	}
 }
 

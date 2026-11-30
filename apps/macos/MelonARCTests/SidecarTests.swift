@@ -7,6 +7,8 @@ import XCTest
 /// without a core and still get every other test — and so a skip is never mistaken
 /// for a pass: the job sets the variable, which turns "skipped" into "run".
 final class SidecarTests: XCTestCase {
+    private static let subscriptionBody = "ss://YWVzLTI1Ni1nY206c2VjcmV0@127.0.0.1:8388#Local\n"
+
     // MARK: - Fixtures
 
     private func corePath() throws -> URL {
@@ -44,6 +46,38 @@ final class SidecarTests: XCTestCase {
         )
     }
 
+    private func makeSubscriptionSettings(
+        core: URL,
+        directory: TemporaryDirectory,
+        port: Int,
+        sourcePort: Int
+    ) throws -> ShellSettings {
+        let config = directory.file("melonarc.conf")
+        let raw = """
+        [General]
+        log-level = error
+        api-listen = 127.0.0.1:\(port)
+        http-listen = 127.0.0.1:\(port + 1)
+        socks5-listen = off
+
+        [Subscription]
+        slow = http://127.0.0.1:\(sourcePort)/sub
+
+        [Rule]
+        FINAL,DIRECT
+        """
+        try Data(raw.utf8).write(to: config)
+        return ShellSettings(
+            settingsPath: directory.file("shell.json"),
+            dataDirectory: directory.url,
+            apiAddress: APIAddress(host: "127.0.0.1", port: port),
+            configurationPath: config,
+            corePath: core,
+            stored: ShellOverrides(),
+            notice: nil
+        )
+    }
+
     /// Runs an async call to completion from a synchronous test.
     ///
     /// The supervisor and the client are both asynchronous; XCTest runs this test on
@@ -64,6 +98,44 @@ final class SidecarTests: XCTestCase {
             throw APIError.unreachable("the status call did not finish")
         }
         return try outcome.get()
+    }
+
+    private func fetchRefresh(_ client: APIClient, name: String) throws -> SubscriptionRefreshView {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<SubscriptionRefreshView, Error>?
+        Task {
+            do {
+                outcome = .success(try await client.refreshSubscription(name))
+            } catch {
+                outcome = .failure(error)
+            }
+            semaphore.signal()
+        }
+        guard semaphore.wait(timeout: .now() + 50) == .success, let outcome else {
+            throw APIError.unreachable("the refresh call did not finish")
+        }
+        return try outcome.get()
+    }
+
+    /// Starts a core with a controlled source and leaves it running for the caller.
+    private func startCoreWithSubscription(
+        core: URL,
+        directory: TemporaryDirectory,
+        port: Int,
+        source: LoopbackHTTPServer
+    ) throws -> (ShellSettings, SnapshotRecorder, CoreSupervisor) {
+        let settings = try makeSubscriptionSettings(
+            core: core, directory: directory, port: port, sourcePort: Int(source.port)
+        )
+        let recorder = SnapshotRecorder()
+        let supervisor = CoreSupervisor(settings: settings)
+        supervisor.onChange = { recorder.append($0) }
+        supervisor.start()
+        XCTAssertTrue(
+            recorder.wait(until: { $0.contains { $0.state == .running } }, timeout: 30),
+            "the core never became ready: \(recorder.all)"
+        )
+        return (settings, recorder, supervisor)
     }
 
     // MARK: - Tests
@@ -202,5 +274,139 @@ final class SidecarTests: XCTestCase {
             "the conflict was not recognised: \(contenderRecorder.all)"
         )
         contender.shutdown {}
+    }
+
+    /// Seven seconds is longer than the old five-second request budget and shorter
+    /// than the 35-second refresh budget, so only the new budget lets this pass.
+    func testASevenSecondSourceRefreshesWithinTheClientBudget() throws {
+        let core = try corePath()
+        let directory = try TemporaryDirectory("sidecar-slow-source")
+        let source = try LoopbackHTTPServer { _ in
+            LoopbackHTTPServer.Response(body: SidecarTests.subscriptionBody)
+        }
+        defer { source.stop() }
+        let (settings, _, supervisor) = try startCoreWithSubscription(
+            core: core, directory: directory, port: 47861, source: source
+        )
+        defer { supervisor.shutdown {} }
+
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        source.setDelay(7)
+        let started = Date()
+        let view = try fetchRefresh(client, name: "slow")
+        XCTAssertTrue(view.refreshed)
+        XCTAssertGreaterThan(view.nodes, 0)
+        XCTAssertNil(view.failureCode)
+        XCTAssertLessThan(
+            Date().timeIntervalSince(started), 30,
+            "the refresh must finish inside its budget, not the old five-second read budget"
+        )
+    }
+
+    func testAnUpstreamStatusFailureIsNotReportedAsACoreFailure() throws {
+        let core = try corePath()
+        let directory = try TemporaryDirectory("sidecar-upstream-status")
+        let source = try LoopbackHTTPServer { _ in
+            LoopbackHTTPServer.Response(body: SidecarTests.subscriptionBody)
+        }
+        defer { source.stop() }
+        let (settings, _, supervisor) = try startCoreWithSubscription(
+            core: core, directory: directory, port: 47865, source: source
+        )
+        defer { supervisor.shutdown {} }
+
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        _ = try fetchRefresh(client, name: "slow")
+        source.setResponder { _ in LoopbackHTTPServer.Response(status: 503, body: "unavailable") }
+
+        let failed = try fetchRefresh(client, name: "slow")
+        XCTAssertFalse(failed.refreshed)
+        XCTAssertEqual(failed.failureCode, "upstream_status")
+        XCTAssertNotEqual(failed.failureCode, "subscription_refresh_failed")
+    }
+
+    func testAFailedRefreshKeepsTheCachedNodesAndLastSuccess() throws {
+        let core = try corePath()
+        let directory = try TemporaryDirectory("sidecar-cache-on-failure")
+        let source = try LoopbackHTTPServer { _ in
+            LoopbackHTTPServer.Response(body: SidecarTests.subscriptionBody)
+        }
+        defer { source.stop() }
+        let (settings, _, supervisor) = try startCoreWithSubscription(
+            core: core, directory: directory, port: 47869, source: source
+        )
+        defer { supervisor.shutdown {} }
+
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        let first = try fetchRefresh(client, name: "slow")
+        XCTAssertGreaterThan(first.nodes, 0)
+        source.setResponder { _ in LoopbackHTTPServer.Response(status: 503, body: "unavailable") }
+
+        let failed = try fetchRefresh(client, name: "slow")
+        XCTAssertFalse(failed.refreshed)
+        XCTAssertFalse(failed.reloaded)
+        XCTAssertEqual(failed.nodes, first.nodes)
+        XCTAssertEqual(failed.fetchedAt, first.fetchedAt)
+    }
+
+    /// The daemon refuses to start with a subscription that has neither a source
+    /// nor a cached body, so the empty-cache branch cannot be driven through the
+    /// real core without changing the daemon. Assert the wire answer instead: a
+    /// failure with no nodes must not decode as a success.
+    func testAFailedRefreshWithoutACacheIsNotASuccess() throws {
+        let raw = """
+        {"subscription":"slow","refreshed":false,"reloaded":false,"nodes":0,
+         "skipped":0,"attempts":1,"error":"the server answered 503 Service Unavailable",
+         "error_code":"upstream_status"}
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let view = try decoder.decode(SubscriptionRefreshView.self, from: Data(raw.utf8))
+        XCTAssertFalse(view.refreshed)
+        XCTAssertEqual(view.nodes, 0)
+        XCTAssertEqual(view.failureCode, "upstream_status")
+        XCTAssertNotNil(view.error)
+    }
+
+    func testAConnectionRefusedKeepsItsTransportCategory() throws {
+        _ = try corePath()
+        let closed = try LoopbackHTTPServer { _ in LoopbackHTTPServer.Response(body: "unused") }
+        let port = Int(closed.port)
+        closed.stop()
+        let directory = try TemporaryDirectory("sidecar-refused")
+        let token = directory.file("api-token")
+        try Data("a\(String(repeating: "b", count: 42))\n".utf8).write(to: token)
+        let client = APIClient(address: APIAddress(host: "127.0.0.1", port: port), tokenURL: token)
+
+        XCTAssertThrowsError(try fetchRefresh(client, name: "slow")) { error in
+            guard case .transport(.connectionRefused, _) = error as? APIError else {
+                return XCTFail("a refused control connection must keep its transport category: \(error)")
+            }
+        }
+    }
+
+    /// The core's own fetch timeout is 20s, which is the smallest measurable overall
+    /// deadline in this path; the source answers after 24s, inside both the core's
+    /// 30s handler context and the client's 35s request budget.
+    func testASourcePastTheOverallDeadlineIsReportedAsATimeout() throws {
+        let core = try corePath()
+        let directory = try TemporaryDirectory("sidecar-source-timeout")
+        let source = try LoopbackHTTPServer { _ in
+            LoopbackHTTPServer.Response(body: SidecarTests.subscriptionBody)
+        }
+        defer { source.stop() }
+        let (settings, _, supervisor) = try startCoreWithSubscription(
+            core: core, directory: directory, port: 47873, source: source
+        )
+        defer { supervisor.shutdown {} }
+
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        let first = try fetchRefresh(client, name: "slow")
+        source.setDelay(24)
+
+        let failed = try fetchRefresh(client, name: "slow")
+        XCTAssertFalse(failed.refreshed)
+        XCTAssertEqual(failed.failureCode, "source_timeout")
+        XCTAssertEqual(failed.nodes, first.nodes)
     }
 }

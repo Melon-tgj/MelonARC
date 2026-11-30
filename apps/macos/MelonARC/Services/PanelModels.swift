@@ -163,12 +163,37 @@ final class PoliciesModel: BoundedPanelModel {
     }
 }
 
+struct SubscriptionRefreshRecord: Equatable {
+    enum Phase: Equatable {
+        case refreshing
+        case succeeded
+        case failed
+        case unknown
+    }
+
+    let phase: Phase
+    let view: SubscriptionRefreshView?
+    let failure: APIError?
+    let at: Date
+}
+
 final class SubscriptionsModel: BoundedPanelModel {
+    typealias RefreshLoader = (String) async throws -> SubscriptionRefreshView
+
     @Published private(set) var subscriptions: [SubscriptionView] = []
     @Published private(set) var refreshing: Set<String> = []
-    @Published private(set) var lastResult: SubscriptionRefreshView?
+    @Published private(set) var results: [String: SubscriptionRefreshRecord] = [:]
     @Published private(set) var lastCreatedName: String?
     @Published private(set) var creating = false
+
+    private let refreshLoader: RefreshLoader?
+
+    init(client: APIClient?, refreshLoader: RefreshLoader? = nil) {
+        self.refreshLoader = refreshLoader
+        super.init(client: client)
+    }
+
+    func result(for name: String) -> SubscriptionRefreshRecord? { results[name] }
 
     override func load(_ api: APIClient) async throws -> PanelLoadSnapshot {
         let view = try await api.subscriptions()
@@ -204,19 +229,75 @@ final class SubscriptionsModel: BoundedPanelModel {
     }
 
     func refreshNow(_ name: String) async throws {
-        guard let api else { return }
-        await MainActor.run { refreshing.insert(name) }
+        guard let api, refreshing.contains(name) == false else { return }
+        if results[name]?.phase == .refreshing { return }
+        await MainActor.run {
+            refreshing.insert(name)
+            results[name] = SubscriptionRefreshRecord(
+                phase: .refreshing,
+                view: nil,
+                failure: nil,
+                at: Date()
+            )
+        }
         defer {
             Task { @MainActor in self.refreshing.remove(name) }
         }
+        var recordedBusinessFailure = false
         do {
-            let result = try await api.refreshSubscription(name)
-            if let reason = result.error, !reason.isEmpty {
-                throw APIError.api("subscription_refresh_failed", 200, reason)
+            let result = try await (refreshLoader?(name) ?? api.refreshSubscription(name))
+            if let code = result.failureCode {
+                let error = APIError.api(code, 200, result.error)
+                await MainActor.run {
+                    results[name] = SubscriptionRefreshRecord(
+                        phase: .failed,
+                        view: result,
+                        failure: error,
+                        at: Date()
+                    )
+                }
+                recordedBusinessFailure = true
+                recordWriteFailure(error)
+                refresh(force: true)
+                throw error
             }
-            await MainActor.run { lastResult = result }
+            await MainActor.run {
+                results[name] = SubscriptionRefreshRecord(
+                    phase: result.refreshed ? .succeeded : .unknown,
+                    view: result,
+                    failure: nil,
+                    at: Date()
+                )
+            }
             refresh(force: true)
+        } catch let error as APIError {
+            if recordedBusinessFailure { throw error }
+            let phase: SubscriptionRefreshRecord.Phase
+            if case .transport(let kind, _) = error, kind == .timedOut {
+                phase = .unknown
+            } else {
+                phase = .failed
+            }
+            await MainActor.run {
+                results[name] = SubscriptionRefreshRecord(
+                    phase: phase,
+                    view: nil,
+                    failure: error,
+                    at: Date()
+                )
+            }
+            recordWriteFailure(error)
+            throw error
         } catch {
+            let error = APIError.unreachable(error.localizedDescription)
+            await MainActor.run {
+                results[name] = SubscriptionRefreshRecord(
+                    phase: .failed,
+                    view: nil,
+                    failure: error,
+                    at: Date()
+                )
+            }
             recordWriteFailure(error)
             throw error
         }

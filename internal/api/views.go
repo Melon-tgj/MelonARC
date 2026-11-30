@@ -555,6 +555,10 @@ type SubscriptionRefreshView struct {
 	FetchedAt string `json:"fetched_at,omitempty"`
 	Attempts  int    `json:"attempts"`
 	Error     string `json:"error,omitempty"`
+	// ErrorCode is the stable reason of a failure, absent on success and on
+	// cores that do not report one. A client can tell a source problem from an
+	// upstream response or a reload that could not be installed.
+	ErrorCode string `json:"error_code,omitempty"`
 }
 
 // Provider supplies the daemon state the API serves. Every method must be safe

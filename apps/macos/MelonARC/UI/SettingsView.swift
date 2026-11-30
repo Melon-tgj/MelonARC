@@ -12,8 +12,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var environment: AppEnvironment
     @ObservedObject var update: UpdateModel
-    @State private var proxyEnabled = false
-    @State private var proxyState = SystemProxyStateView(state: .off)
+    @State private var draft = ProxyDraft()
     @State private var notice: String?
     @State private var failure: APIError?
     @State private var busy = false
@@ -50,28 +49,52 @@ struct SettingsView: View {
         }
         .frame(width: 580, height: 480)
         .onAppear {
+            environment.overview.refresh()
             adopt(environment.overview.configuration)
         }
         .onReceive(environment.overview.$configuration) { configuration in
-            if !busy { adopt(configuration) }
+            adopt(configuration)
+        }
+        .onReceive(environment.$snapshot) { _ in
+            adopt(environment.overview.configuration)
         }
     }
 
     private var proxyGroup: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
-                Toggle(Localization.text("settings.system_proxy.enabled"), isOn: $proxyEnabled)
-                    .disabled(busy || environment.apiClient == nil)
+                Toggle(
+                    Localization.text("settings.system_proxy.enabled"),
+                    isOn: Binding(get: { draft.enabled }, set: { draft.edit($0) })
+                )
+                .disabled(busy || environment.apiClient == nil)
                 InfoRow(
                     titleKey: "settings.system_proxy.state",
-                    value: Localization.text(proxyState.state.localizationKey),
+                    value: Localization.text(draft.state.state.localizationKey),
                     labelWidth: LayoutMetrics.infoLabelWidth
                 )
-                if !proxyState.detail.isEmpty {
-                    Text(Localization.format("settings.system_proxy.detail", proxyState.detail))
+                if !draft.state.detail.isEmpty {
+                    Text(Localization.format("settings.system_proxy.detail", draft.state.detail))
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
+                }
+                if draft.phase == .applying || busy {
+                    Text("settings.proxy.applying")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if draft.phase == .applied {
+                    Text("settings.proxy.applied")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if draft.needsConfirmation {
+                    Text("settings.proxy.confirm")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else if draft.isDirty {
+                    Text("settings.proxy.unsaved")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
                 Button(action: saveProxy) {
                     if busy {
@@ -81,7 +104,7 @@ struct SettingsView: View {
                         Text("settings.action.save")
                     }
                 }
-                .disabled(busy || environment.apiClient == nil)
+                .disabled(!draft.canSave || busy || environment.apiClient == nil)
                 if let notice {
                     Text(notice)
                         .font(.caption)
@@ -216,32 +239,49 @@ struct SettingsView: View {
         }
     }
 
+    private var coreIdentity: CoreIdentity {
+        CoreIdentity(pid: environment.snapshot.pid, startedAt: environment.snapshot.startedAt)
+    }
+
+    private func configurationSource(_ configuration: ConfigurationView?) -> String {
+        guard let configuration else { return "" }
+        return "\(configuration.path ?? "")|\(configuration.systemProxyState.state.rawValue)"
+    }
+
     private func adopt(_ configuration: ConfigurationView?) {
-        guard let configuration else { return }
-        proxyEnabled = configuration.systemProxy
-        proxyState = configuration.systemProxyState
+        draft.observe(
+            configuration,
+            identity: coreIdentity,
+            source: configurationSource(configuration)
+        )
     }
 
     private func saveProxy() {
+        guard let intent = draft.beginApply() else { return }
         busy = true
         notice = nil
         failure = nil
         Task {
             do {
-                let configuration = try await environment.setSystemProxy(proxyEnabled)
+                let configuration = try await environment.setSystemProxy(intent)
                 await MainActor.run {
-                    proxyEnabled = configuration.systemProxy
-                    proxyState = configuration.systemProxyState
+                    draft.finishApply(
+                        configuration,
+                        identity: coreIdentity,
+                        source: configurationSource(configuration)
+                    )
                     notice = Localization.text("settings.saved")
                     busy = false
                 }
             } catch let error as APIError {
                 await MainActor.run {
+                    draft.failApply()
                     failure = error
                     busy = false
                 }
             } catch {
                 await MainActor.run {
+                    draft.failApply()
                     failure = .unreachable(error.localizedDescription)
                     busy = false
                 }

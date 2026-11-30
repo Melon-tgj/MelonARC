@@ -720,6 +720,7 @@ func (s *daemonState) RefreshSubscription(ctx context.Context, name string) (api
 	view.FetchedAt = formatOptionalTime(status.FetchedAt)
 	view.Attempts = status.Attempts
 	view.Error = status.Error
+	view.ErrorCode = status.ErrorCode
 	if errors.Is(err, subscription.ErrUnknownSubscription) {
 		// Declared in the file but not imported yet (a reload that declared it
 		// kept the previous configuration). Same answer as the skipped page:
@@ -739,6 +740,7 @@ func (s *daemonState) RefreshSubscription(ctx context.Context, name string) (api
 		if _, reloadErr := s.reload(ctx); reloadErr != nil {
 			recordErr = reloadErr
 			view.Error = reloadErr.Error()
+			view.ErrorCode = subscription.ReloadFailed
 		} else {
 			view.Reloaded = true
 		}

@@ -1,6 +1,32 @@
 import Combine
 import Foundation
 
+struct RefreshGate {
+    private(set) var generation = 0
+    private(set) var inFlight = false
+
+    mutating func begin() -> Int {
+        generation += 1
+        inFlight = true
+        return generation
+    }
+
+    mutating func stop() -> Int {
+        generation += 1
+        inFlight = false
+        return generation
+    }
+
+    func isValid(_ token: Int) -> Bool { token == generation }
+
+    @discardableResult
+    mutating func finish(_ token: Int) -> Bool {
+        guard isValid(token) else { return false }
+        inFlight = false
+        return true
+    }
+}
+
 final class OverviewModel: ObservableObject {
     static let refreshInterval: TimeInterval = 2
 
@@ -11,17 +37,35 @@ final class OverviewModel: ObservableObject {
     @Published private(set) var lastStatusSuccess: Date?
     @Published private(set) var lastConfigurationSuccess: Date?
 
-    private let client: APIClient?
+    private let canRefresh: Bool
+    private let statusLoader: () async throws -> StatusView
+    private let configurationLoader: () async throws -> ConfigurationView
+    private var gate = RefreshGate()
     private var timer: Timer?
-    private var refreshing = false
-    private var generation = 0
 
     init(client: APIClient?) {
-        self.client = client
+        self.canRefresh = client != nil
+        self.statusLoader = {
+            guard let client else { throw APIError.unreachable("the API client is not available") }
+            return try await client.status()
+        }
+        self.configurationLoader = {
+            guard let client else { throw APIError.unreachable("the API client is not available") }
+            return try await client.configuration()
+        }
+    }
+
+    internal init(
+        statusLoader: @escaping () async throws -> StatusView,
+        configurationLoader: @escaping () async throws -> ConfigurationView
+    ) {
+        self.canRefresh = true
+        self.statusLoader = statusLoader
+        self.configurationLoader = configurationLoader
     }
 
     func start() {
-        guard timer == nil, client != nil else { return }
+        guard timer == nil, canRefresh else { return }
         refresh()
         let timer = Timer(timeInterval: OverviewModel.refreshInterval, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -33,18 +77,18 @@ final class OverviewModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
-        generation += 1
+        _ = gate.stop()
     }
 
     func refresh() {
-        guard let client, !refreshing else { return }
-        refreshing = true
-        generation += 1
-        let current = generation
+        guard canRefresh, !gate.inFlight else { return }
+        let current = gate.begin()
+        let statusLoader = self.statusLoader
+        let configurationLoader = self.configurationLoader
         Task { [weak self] in
             guard let self else { return }
-            async let status = client.status()
-            async let configuration = client.configuration()
+            async let status = statusLoader()
+            async let configuration = configurationLoader()
             let statusResult: Result<StatusView, Error>
             do {
                 statusResult = .success(try await status)
@@ -58,8 +102,8 @@ final class OverviewModel: ObservableObject {
                 configurationResult = .failure(error)
             }
             await MainActor.run {
-                guard current == self.generation else { return }
-                self.refreshing = false
+                guard self.gate.isValid(current) else { return }
+                self.gate.finish(current)
                 switch statusResult {
                 case .success(let value):
                     self.status = value

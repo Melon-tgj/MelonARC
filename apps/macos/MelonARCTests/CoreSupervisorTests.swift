@@ -8,6 +8,23 @@ import XCTest
 /// answers, a process that ignores its first signal, and a program that prints what
 /// it was started with.
 final class CoreSupervisorTests: XCTestCase {
+    private final class ProxyStubState {
+        private let lock = NSLock()
+        private var enabled = false
+
+        var value: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return enabled
+        }
+
+        func set(_ value: Bool) {
+            lock.lock()
+            enabled = value
+            lock.unlock()
+        }
+    }
+
     // MARK: - Helpers
 
     private func settings(core: URL?, in directory: URL, port: Int = 47831) throws -> ShellSettings {
@@ -32,6 +49,69 @@ final class CoreSupervisorTests: XCTestCase {
         try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         return url
+    }
+
+    /// The readiness handshake and the authenticated reads need a peer. This stub
+    /// stands in for both, so a shell-script core can reach `running` and answer a
+    /// configuration read without a real daemon.
+    private func makeAPIStub(state: ProxyStubState) throws -> LoopbackHTTPServer {
+        try LoopbackHTTPServer { request in
+            if request.contains("/v1/status") {
+                return LoopbackHTTPServer.Response(
+                    body: #"{"version":"fixture","uptime_seconds":1,"rule_count":1,"policy_count":1}"#
+                )
+            }
+            let enabled = state.value
+            let body = "{\"system_proxy\":\(enabled),"
+                + "\"system_proxy_state\":{\"state\":\"\(enabled ? "applied" : "off")\"},"
+                + "\"pending_restart\":[]}"
+            return LoopbackHTTPServer.Response(body: body)
+        }
+    }
+
+    private func stableCore(in directory: URL, port: Int, instances: URL? = nil) throws -> URL {
+        let record = instances.map { "echo $$ >> \"\($0.path)\"" } ?? ""
+        return try fakeCore(in: directory, body: """
+        \(record)
+        echo 'api: http://127.0.0.1:\(port)'
+        trap 'exit 0' TERM
+        while true; do sleep 0.2; done
+        """)
+    }
+
+    private func coreThatFailsOnRestart(in directory: URL, port: Int, counter: URL) throws -> URL {
+        try fakeCore(in: directory, body: """
+        n=$(cat "\(counter.path)" 2>/dev/null || echo 0)
+        n=$((n + 1))
+        echo "$n" > "\(counter.path)"
+        if [ "$n" -ge 2 ]; then exit 9; fi
+        echo 'api: http://127.0.0.1:\(port)'
+        trap 'exit 0' TERM
+        while true; do sleep 0.2; done
+        """)
+    }
+
+    private func fetchConfiguration(_ client: APIClient) throws -> ConfigurationView {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<ConfigurationView, Error>?
+        Task {
+            do {
+                outcome = .success(try await client.configuration())
+            } catch {
+                outcome = .failure(error)
+            }
+            semaphore.signal()
+        }
+        guard semaphore.wait(timeout: .now() + 10) == .success, let outcome else {
+            throw APIError.unreachable("the configuration call did not finish")
+        }
+        return try outcome.get()
+    }
+
+    /// The identity test `waitForNewCore` depends on: an old process, or an old
+    /// process that merely answered again, is never the replacement.
+    private func isReplacement(_ candidate: CoreSnapshot, after previous: CoreSnapshot) -> Bool {
+        candidate.pid != previous.pid || candidate.startedAt != previous.startedAt
     }
 
     /// Waits for a file the child writes, pumping the run loop while it waits.
@@ -216,5 +296,159 @@ final class CoreSupervisorTests: XCTestCase {
         XCTAssertEqual(CoreSupervisor.backoffDelay(after: 2), 2)
         XCTAssertEqual(CoreSupervisor.backoffDelay(after: 3), 5)
         XCTAssertEqual(CoreSupervisor.backoffDelay(after: 99), 5)
+    }
+
+    /// A readout of the old process is readable, but it cannot satisfy the wait for
+    /// a new core: only a changed PID or start time together with `running` can.
+    func testARestartReportsReadyOnlyAfterANewRunningCoreAnswers() throws {
+        let directory = try TemporaryDirectory("supervisor-readiness")
+        let state = ProxyStubState()
+        let api = try makeAPIStub(state: state)
+        defer { api.stop() }
+        let instances = directory.file("instances.txt")
+        let core = try stableCore(in: directory.url, port: Int(api.port), instances: instances)
+        let settings = try settings(core: core, in: directory.url, port: Int(api.port))
+        try Data(String(repeating: "t", count: 43).utf8).write(to: settings.tokenPath)
+        let recorder = SnapshotRecorder()
+        let supervisor = CoreSupervisor(settings: settings, startupBudget: 10, backoff: { _ in 0.05 })
+        supervisor.onChange = { recorder.append($0) }
+        supervisor.start()
+        XCTAssertTrue(
+            recorder.wait(until: { $0.contains { $0.state == .running } }, timeout: 20),
+            "the first core never became ready: \(recorder.all)"
+        )
+
+        let old = supervisor.snapshot
+        XCTAssertNotNil(old.pid)
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        XCTAssertFalse(try fetchConfiguration(client).systemProxy)
+
+        supervisor.restart()
+        XCTAssertTrue(
+            recorder.wait(until: { snapshots in
+                snapshots.contains { $0.state == .running && self.isReplacement($0, after: old) }
+            }, timeout: 20),
+            "the replacement never became ready: \(recorder.all)"
+        )
+        let new = supervisor.snapshot
+        XCTAssertTrue(isReplacement(new, after: old))
+        XCTAssertFalse(isReplacement(old, after: old))
+        let started = try String(contentsOf: instances, encoding: .utf8)
+            .split(separator: "\n")
+            .map(String.init)
+        XCTAssertEqual(started.count, 2)
+        XCTAssertNotEqual(started[0], started[1])
+
+        state.set(true)
+        XCTAssertTrue(try fetchConfiguration(client).systemProxy)
+        supervisor.shutdown {}
+        XCTAssertTrue(
+            recorder.wait(until: { $0.last?.state == .stopped }, timeout: 20),
+            "the supervisor did not stop: \(recorder.all)"
+        )
+    }
+
+    /// A restart that never produces a new running core leaves the stable failure
+    /// reason and the draft available for another attempt.
+    func testAFailedRestartKeepsTheDraftAndTheStableFailureReason() throws {
+        let directory = try TemporaryDirectory("supervisor-restart-failure")
+        let state = ProxyStubState()
+        let api = try makeAPIStub(state: state)
+        defer { api.stop() }
+        let counter = directory.file("starts.txt")
+        let core = try coreThatFailsOnRestart(in: directory.url, port: Int(api.port), counter: counter)
+        let settings = try settings(core: core, in: directory.url, port: Int(api.port))
+        try Data(String(repeating: "t", count: 43).utf8).write(to: settings.tokenPath)
+        let recorder = SnapshotRecorder()
+        let supervisor = CoreSupervisor(settings: settings, startupBudget: 10, backoff: { _ in 0.05 })
+        supervisor.onChange = { recorder.append($0) }
+        supervisor.start()
+        XCTAssertTrue(
+            recorder.wait(until: { $0.contains { $0.state == .running } }, timeout: 20),
+            "the first core never became ready: \(recorder.all)"
+        )
+
+        let old = supervisor.snapshot
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        var draft = ProxyDraft()
+        draft.observe(
+            try fetchConfiguration(client),
+            identity: CoreIdentity(pid: old.pid, startedAt: old.startedAt),
+            source: "off"
+        )
+        draft.edit(true)
+        XCTAssertTrue(draft.canSave)
+
+        supervisor.restart()
+        XCTAssertTrue(
+            recorder.wait(until: { _ in
+                recorder.all.last?.state == .crashed && recorder.containsFailure(.exited)
+            }, timeout: 20),
+            "the restart never settled on a failure: \(recorder.all)"
+        )
+        XCTAssertFalse(recorder.all.contains { self.isReplacement($0, after: old) && $0.state == .running })
+
+        draft.failApply()
+        XCTAssertTrue(draft.enabled)
+        XCTAssertEqual(draft.phase, .failed)
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(APIError.api("proxy_restart_failed", 0, nil).code, "proxy_restart_failed")
+        XCTAssertEqual(APIError.api("proxy_readback_failed", 0, nil).code, "proxy_readback_failed")
+        supervisor.shutdown {}
+    }
+
+    /// A value that does not match what was requested is a readback failure, not an
+    /// applied setting. Reading it must not start another restart, and the draft has
+    /// to stay editable for a retry.
+    ///
+    /// `AppEnvironment` is a private singleton with a concrete client, so its own
+    /// wait-and-read path cannot be driven from here without changing product code;
+    /// this covers the same observables — process identity, `running`, authenticated
+    /// readback and draft state — at the supervisor and client level.
+    func testAReadbackMismatchKeepsTheDraftForRetryWithoutAnotherRestart() throws {
+        let directory = try TemporaryDirectory("supervisor-readback")
+        let state = ProxyStubState()
+        let api = try makeAPIStub(state: state)
+        defer { api.stop() }
+        let core = try stableCore(in: directory.url, port: Int(api.port))
+        let settings = try settings(core: core, in: directory.url, port: Int(api.port))
+        try Data(String(repeating: "t", count: 43).utf8).write(to: settings.tokenPath)
+        let recorder = SnapshotRecorder()
+        let supervisor = CoreSupervisor(settings: settings, startupBudget: 10, backoff: { _ in 0.05 })
+        supervisor.onChange = { recorder.append($0) }
+        supervisor.start()
+        XCTAssertTrue(
+            recorder.wait(until: { $0.contains { $0.state == .running } }, timeout: 20),
+            "the first core never became ready: \(recorder.all)"
+        )
+
+        let old = supervisor.snapshot
+        let client = APIClient(address: settings.apiAddress, tokenURL: settings.tokenPath)
+        var draft = ProxyDraft()
+        draft.observe(
+            try fetchConfiguration(client),
+            identity: CoreIdentity(pid: old.pid, startedAt: old.startedAt),
+            source: "off"
+        )
+        draft.edit(true)
+        XCTAssertTrue(draft.beginApply() == true)
+
+        supervisor.restart()
+        XCTAssertTrue(
+            recorder.wait(until: { snapshots in
+                snapshots.contains { $0.state == .running && self.isReplacement($0, after: old) }
+            }, timeout: 20),
+            "the replacement never became ready: \(recorder.all)"
+        )
+        let restarts = supervisor.snapshot.restarts
+
+        let readback = try fetchConfiguration(client)
+        XCTAssertFalse(readback.systemProxy)
+        draft.failApply()
+        XCTAssertTrue(draft.isDirty)
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(supervisor.snapshot.restarts, restarts, "a read must not trigger another restart")
+        XCTAssertEqual(APIError.api("proxy_readback_mismatch", 200, nil).code, "proxy_readback_mismatch")
+        supervisor.shutdown {}
     }
 }

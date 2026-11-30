@@ -40,4 +40,40 @@ final class PanelStateTests: XCTestCase {
         let object = try JSONSerialization.jsonObject(with: encoder.encode(request)) as? [String: Any]
         XCTAssertNil(object?["interval_seconds"])
     }
+
+    func testSubscriptionRefreshResultsAreTrackedPerName() async throws {
+        let client = APIClient(
+            address: APIAddress(host: "127.0.0.1", port: 7946),
+            tokenURL: URL(fileURLWithPath: "/nonexistent-melonarc-token"),
+            timeout: 0.01
+        )
+        let model = SubscriptionsModel(client: client) { name in
+            if name == "good" {
+                return SubscriptionRefreshView(
+                    subscription: name,
+                    refreshed: true,
+                    reloaded: false,
+                    nodes: 4,
+                    skipped: 0,
+                    fetchedAt: "2026-11-30T00:00:00Z",
+                    attempts: 1,
+                    error: nil,
+                    errorCode: nil
+                )
+            }
+            throw APIError.transport(.timedOut, "the request timed out")
+        }
+
+        try await model.refreshNow("good")
+        XCTAssertEqual(model.result(for: "good")?.phase, .succeeded)
+
+        do {
+            try await model.refreshNow("slow")
+            XCTFail("a timed-out refresh should report an error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.code, "request_timeout")
+        }
+        XCTAssertEqual(model.result(for: "slow")?.phase, .unknown)
+        XCTAssertEqual(model.result(for: "good")?.phase, .succeeded)
+    }
 }

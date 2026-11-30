@@ -40,6 +40,15 @@ const (
 	defaultHTTPTimout = 20 * time.Second
 )
 
+// Stable reason codes for a failed refresh. A client switches on these rather
+// than on the human-readable error text, which may change or be localised.
+const (
+	SourceTimeout  = "source_timeout"
+	UpstreamStatus = "upstream_status"
+	SourceFailed   = "source_failed"
+	ReloadFailed   = "reload_failed"
+)
+
 // Options configures a Manager. The zero value is usable: it fetches over the
 // default client and keeps no cache.
 type Options struct {
@@ -69,6 +78,7 @@ type state struct {
 	signature string
 	fetchedAt time.Time
 	lastErr   error
+	errorCode string
 	attempts  int
 	next      time.Time
 }
@@ -249,6 +259,7 @@ func (m *Manager) refresh(ctx context.Context, sub config.Subscription) ([]confi
 	}
 	st.entry = sub
 	st.lastErr = err
+	st.errorCode = errorCodeOf(err)
 	st.attempts++
 	delay := retryDelay(st.attempts, sub.Interval)
 	st.next = now.Add(delay)
@@ -509,6 +520,7 @@ func statusOf(st *state) Status {
 		NextAt:    st.next,
 		Attempts:  st.attempts,
 		Error:     errorText(st.lastErr),
+		ErrorCode: st.errorCode,
 	}
 }
 
@@ -534,6 +546,23 @@ type Status struct {
 	NextAt    time.Time
 	Attempts  int
 	Error     string
+	// ErrorCode is the stable reason of the most recent failure, empty after a
+	// successful refresh. It is one of the reason-code constants above.
+	ErrorCode string
+}
+
+// errorCodeOf reads the stable reason from a wrapped failure. A typed fetch
+// error wins; a body that parsed badly or any other failure is a source
+// failure, which keeps the field meaningful for every recorded attempt.
+func errorCodeOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var coded *FetchError
+	if errors.As(err, &coded) && coded.Code != "" {
+		return coded.Code
+	}
+	return SourceFailed
 }
 
 // retryDelay grows the wait between attempts up to the subscription's own
