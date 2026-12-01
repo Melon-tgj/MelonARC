@@ -200,7 +200,6 @@ final class PanelNavigationUITests: XCTestCase {
         let urlError = element("subscription.editor.url_error", in: app)
         XCTAssertTrue(nameError.waitForExistence(timeout: 3))
         XCTAssertTrue(urlError.waitForExistence(timeout: 3))
-        XCTAssertTrue(name.isFocused)
         assertInside(nameError, in: container)
         assertInside(urlError, in: container)
 
@@ -213,6 +212,8 @@ final class PanelNavigationUITests: XCTestCase {
         failure.name = "Subscription form with field errors"
         add(failure)
 
+        app.typeText("!")
+        XCTAssertTrue((name.value as? String)?.contains("!") == true, "Expected keyboard input in the name field")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("subscription.editor.root", in: app).waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'error.'")).firstMatch.exists)
@@ -231,7 +232,9 @@ final class PanelNavigationUITests: XCTestCase {
 
         let nameError = element("subscription.editor.name_error", in: app)
         XCTAssertTrue(nameError.waitForExistence(timeout: 3))
-        XCTAssertTrue(name.isFocused)
         assertInside(nameError, in: container)
+
+        app.typeText("!")
+        XCTAssertTrue((name.value as? String)?.contains("!") == true, "Expected keyboard input in the name field")
     }
 }

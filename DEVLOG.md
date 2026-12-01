@@ -8344,3 +8344,12 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **发现**：协调员按 CI #52 教训复核时，用 `swiftc -swift-version 5 -typecheck` 对测试目标的实际编译集（31 个文件，剔除 Linux 无 Combine/CryptoKit 的文件、用最小 Combine 替身）重跑，发现新增的 `LocalizationTests.testErrorTextFallsBackForUnknownCode` 直接调用 `Localization.errorText`，而测试目标不编译 `UI/Localization.swift`——与 CI #52 同类错误（3 条 `cannot find 'Localization' in scope`），推送后必在 CI 变红。Linux harness 未发现的原因：harness 给测试文件前置 `@testable import MelonARCLinux`，且应用模块内含 `Localization.swift`，掩盖了 Xcode 测试目标的真实编译集。
 - **修复**：该测试改走 catalog 直读（与本文件既有测试同风格）：断言未知码无条目、`error.unknown` 中英文均有真实可读值且不等于键本身；不调用 `Localization`。`errorText` 的分支逻辑本身未动。复核后 typecheck 返回 0，harness 新测试通过。
 - **教训**：harness 的 `@testable import` 会掩盖测试目标作用域问题；凡新增测试引用应用目标符号，必须同时用上述 typecheck 方法对测试目标真实编译集验证，不得只凭 harness 通过就宣称本地验证通过。
+
+## CI #54 修复 — 订阅表单焦点断言改用输入探测（2026-12-01）
+
+- **背景**：第二阶段第 2 项（bd7e73a）推送后 CI #54 变红：Go/Frontend/Interop 绿，两个 macOS job 同报 `PanelNavigationUITests.swift:203:28: error: Value of type 'XCUIElement' has no member 'isFocused'`（234 行同类错误），退出码 65，未产出 DMG。按用户 tripwire（修复轮次仍失败就交给 GPT），停手并备 GPT 简报；GPT 答复只改测试断言。
+- **根因（已核实）**：bd7e73a 新增的两处 UI 测试断言 `XCTAssertTrue(name.isFocused)`（203、234 行）把 SwiftUI 的焦点概念用在了 `XCUIElement` 上，该类型没有 `isFocused` 成员。简报初稿误记行号 37/61，GPT 以原始日志核对为 203/234，与本地同提交文件逐行一致，确为转录问题，CI 编译的文件与本地 HEAD 一致。
+- **修复（GPT 方案，原样应用）**：两处各删 `XCTAssertTrue(name.isFocused)`，改为 `app.typeText("!")` 后断言 `name.value` 含 `!`——校验失败后不重选输入框，直接向应用发字符，验证用户能否在名称框继续打字，覆盖点击保存与按回车两条提交路径。只改 `PanelNavigationUITests.swift` 一个文件；产品代码 `SubscriptionEditorView.swift` 的焦点绑定（`.focused($focusedField, equals: .name)`）与 `validate()` 的焦点回置逻辑未动。两处原始输入均为“中文订阅”，不含 `!`，探测断言有效；焦点若在别处，断言失败仍被保留。
+- **验证**：`swiftc -parse` 改动文件通过；Go `build`/`vet`/`test ./...` 全包过，`test -race`（config/api/cmd）全过；harness 76 项执行、75 过 / 1 败（唯一失败仍是已知 Linux Foundation 差异 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`）；`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（293 键、202 字面引用、2 种语言）；`gofmt -l`、`git diff --check` 干净；命名红线 grep 干净。完整单元测试与 UI 测试只能由 CI 验证；GPT 自报的本机 typecheck 与 `hasKeyboardFocus`/`hasFocus` 在 macOS 上不存在的说法本地无 Xcode SDK、未独立复核，补丁本身不使用这两个 API，结论不受影响。
+- **遗留与下一步**：不推送，等用户点确认卡；推送后 5 分钟查 CI #55；验收标准按 GPT 方案：两 macOS job 的测试步骤通过，且两条焦点测试均为 passed（跳过不算验证）；CI 全绿后第 2 项关闭，做 D1 写入独立变更。未推送、未建标签。
+- **提交范围**：`PanelNavigationUITests.swift` 与本记录；核对记录在仓库外。
