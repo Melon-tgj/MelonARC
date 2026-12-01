@@ -8317,3 +8317,30 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **验证**：`swiftc -swift-version 5 -typecheck APIModels.swift Formatting.swift` 在修复前复现 4 条同 CI 的错误，修复后返回 0；Go `build`/`vet`/`test ./...` 全过；harness 72 项执行、71 过 / 1 败（唯一失败仍是已知 Linux Foundation 差异 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`）；`check-project.py` 通过（169 对象、32 应用源、29 测试源、1 UI 测试源）；`check-strings.py` 通过（279 键、192 字面引用、2 种语言）；`gofmt -l`、`git diff --check` 干净；命名红线 grep 干净。完整 96+ 项单元测试与 UI 测试只能由 CI 验证；GPT 自报的 101 项全过与本机 UI 测试情况未独立复核。
 - **遗留与下一步**：不推送，等用户点确认卡；推送后 5 分钟查 CI；CI 全绿后进第 2 项（F05 名称校验及 U01 表单）。未推送、未建标签。
 - **提交范围**：`APIModels.swift`、`PanelViews.swift` 与本记录；核对记录在仓库外。
+
+## 阶段 B49-2 第 2 项 — F05 名称校验及 U01 表单（2026-12-01）
+
+- **基线**：本地 HEAD `f267332`（内容等同远端 `58224713`，CI #53 全绿）；只做 `.b49-s2-item2-brief.md` 列出的 F05 与 U01，未碰 F07–F10、U02–U07、D1 写入、`ci.yml`。
+- **完成内容**：
+  - F05：新增纯 Foundation 值类型 `Services/SubscriptionNameValidator.swift`（trim 后按 UTF-8 字节 1–128、首字符 ASCII 字母/数字/下划线、其后允许 `-._/`；返回四类错误枚举，不引用 Localization/SwiftUI/Combine/AppKit），测试目标与 Linux harness 都编译该源；新增 `SubscriptionNameValidatorTests.swift` 覆盖中文、内部空格、下划线起始、非法首字符、合法斜杠、128/129 字节与 trim。Go 侧 `internal/config/edit_test.go` 补同源输入契约、幂等创建与同名不同地址冲突回归，共用服务端 `validName` / `ValidateSubscriptionPatch` 口径，不改服务端。
+  - `UI/SubscriptionEditorView.swift`：键盘回车与点击保存统一走 `validate()`；名称/地址/间隔分别显示字段错误，非法粘贴保留输入；服务端 `invalid_subscription`、`subscription_conflict`、`config_changed` 分别映射为字段或表单提示并把焦点放回对应输入框；未知错误码只显示通用可读提示，原始码仅在诊断 detail 中出现（列表/表单主文案通过 `Localization.errorText` 兜底）。沿用 `APIEndpoint.escapedSegment`，未另起转义。
+  - U01：固定标题和按钮保留；默认 `usesCustomInterval = true`，一展开即可见 `360 分钟`、步进器和数值标识 `subscription.editor.interval_value`。中间表单用稳定标识 `subscription.editor.name/url/custom_interval/interval_stepper/interval_value/..._error/cancel/save`，错误计入理想高度；macOS 15+ 仅 `presentationSizing(.fitted)` 决定窗口高度，13/14 仅 `SheetSizingNSView` 决定，桥接层在所需高度实际变化时重算并尊重用户已放大的尺寸。UI 测试保留外框断言，新增稳定标识可见性、默认 360 数值、键盘步进改变数值、字段错误首屏与焦点、回车提交、退出键取消、错误态按钮可点击和两张截图；新增文案全部进中英文 catalog。
+  - `UI/Localization.swift` 增加 `errorText(_:)`，未知码兜底 `error.unknown`；`PanelStatus` 与表单未知错误主文案改走该入口；`check-strings.py` runtime 家族同步补四个错误码。
+- **关键决策及理由**：
+  - 校验器只依赖 Foundation、放 Services 并由测试目标共享编译：避开 CI #52 的“测试目标共享源引用 UI 层符号”红线，且 F10 编辑表单可复用同一契约。
+  - 每个系统版本只保留一个高度入口：15+ 用官方系统内容适配，13/14 用已存在窗口桥接；避免两入口同时改尺寸造成循环或覆盖用户已放大的窗口。
+  - 服务端错误码映射集中在表单与 `Localization.errorText`：可给用户可读中文/英文，原始码仍可诊断，不把 `error.foo` 原样漏进列表或表单主文案。
+- **当前状态与实跑结果**：
+  - Go：`~/sdks/go/bin/go build ./...`、`go vet ./...`、`go test ./...` 全包过；`go test -race ./internal/config ./internal/api ./cmd/melonarc-core ./internal/cli` 全过；`gofmt -l .` 无输出。
+  - Swift Linux harness：`~/workspace/projects/melonarc-linux-tests/run.sh` 76 项执行，75 过 / 1 败；唯一失败是已知 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的 Linux Foundation 行为差异；3 项新增校验器测试与 1 项更新后的 Localization 测试实际执行并通过。harness 清单与内部切片已同步纳入新源/测试。
+  - `swiftc -swift-version 5 -typecheck` 覆盖 harness 共享源、新增校验器和用临时 Combine 最小替身转换后的 `OverviewModel.swift` 返回 0（仅原有 Swift 6 模式警告）；SwiftUI/AppKit/XCUITest 文件因本机无对应模块只能 `swiftc -parse`（本次改动文件全过），不能替代 Xcode 编译。`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（293 键、202 字面引用、2 语言）；`git diff --check` 干净；新增内容未引入商业产品名（历史 DEVLOG 红线说明中的模式词未改）。
+  - 完整 101 项单元/UI 测试只能由 CI（Xcode 26.3 / Swift 6.2.4）验证；本机 Linux 无 SwiftUI/AppKit/XCUITest，不声称本地跑过 UI。
+- **遗留与下一步**：不推送，等父代理安排快照推送；CI 全绿后再做 D1 写入独立变更。U01 的服务端同名冲突首屏错误/焦点、小窗口手动缩放后滚动仍需 CI 或专用环境验收；键盘步进、回车与退出键、截图对照已写进 UI 用例但本机未运行。若 CI 因辅助功能暴露或默认数据目录夹具失败，按 `.b49-s2-item2-brief.md` 的遇阻规则停止该路线并交材料定夺。
+- **扩展点**：新增校验器供 F10 编辑表单复用；字段标识同时作为错误定位、焦点与滚动入口；未知错误码由 `Localization.errorText` 统一兜底，后续新增错误只需加 catalog 与 runtime 家族一项。
+- **提交范围**：`DEVLOG.md`、`internal/config/edit_test.go`、`apps/macos/MelonARC/Services/SubscriptionNameValidator.swift`、`apps/macos/MelonARCTests/SubscriptionNameValidatorTests.swift`、`UI/SubscriptionEditorView.swift`、`UI/Localization.swift`、`UI/PanelViews.swift`、`Resources/Localizable.xcstrings`、`project.pbxproj`、`MelonARCTests/LocalizationTests.swift`、`MelonARCUITests/PanelNavigationUITests.swift`、`scripts/check-strings.py`。三个临时简报不进仓库；harness 在仓库外，不随提交。
+
+## 阶段 B49-2 第 2 项补记 — 测试目标作用域复核（2026-12-01）
+
+- **发现**：协调员按 CI #52 教训复核时，用 `swiftc -swift-version 5 -typecheck` 对测试目标的实际编译集（31 个文件，剔除 Linux 无 Combine/CryptoKit 的文件、用最小 Combine 替身）重跑，发现新增的 `LocalizationTests.testErrorTextFallsBackForUnknownCode` 直接调用 `Localization.errorText`，而测试目标不编译 `UI/Localization.swift`——与 CI #52 同类错误（3 条 `cannot find 'Localization' in scope`），推送后必在 CI 变红。Linux harness 未发现的原因：harness 给测试文件前置 `@testable import MelonARCLinux`，且应用模块内含 `Localization.swift`，掩盖了 Xcode 测试目标的真实编译集。
+- **修复**：该测试改走 catalog 直读（与本文件既有测试同风格）：断言未知码无条目、`error.unknown` 中英文均有真实可读值且不等于键本身；不调用 `Localization`。`errorText` 的分支逻辑本身未动。复核后 typecheck 返回 0，harness 新测试通过。
+- **教训**：harness 的 `@testable import` 会掩盖测试目标作用域问题；凡新增测试引用应用目标符号，必须同时用上述 typecheck 方法对测试目标真实编译集验证，不得只凭 harness 通过就宣称本地验证通过。

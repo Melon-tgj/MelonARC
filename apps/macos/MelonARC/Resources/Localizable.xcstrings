@@ -1,6 +1,90 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "subscriptions.error.name_empty": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter a name." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入名称。" } }
+      }
+    },
+    "subscriptions.error.name_too_long": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Name must be 128 bytes or fewer." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称不能超过 128 个字节。" } }
+      }
+    },
+    "subscriptions.error.name_invalid_start": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Name must start with a letter, number, or underscore." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称必须以字母、数字或下划线开头。" } }
+      }
+    },
+    "subscriptions.error.name_invalid_character": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Name may contain only letters, numbers, underscores, hyphens, periods, and slashes." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称只能包含字母、数字、下划线、连字符、句点和斜杠。" } }
+      }
+    },
+    "subscriptions.error.url_required": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter a subscription URL." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入订阅地址。" } }
+      }
+    },
+    "subscriptions.error.url_invalid": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter a valid http or https URL." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入有效的 http 或 https 地址。" } }
+      }
+    },
+    "subscriptions.error.interval_invalid": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Interval must be between 5 and 10080 minutes." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "刷新间隔必须在 5 到 10080 分钟之间。" } }
+      }
+    },
+    "subscriptions.error.invalid_subscription": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The subscription could not be saved. Check the fields and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法保存订阅。请检查各字段后重试。" } }
+      }
+    },
+    "subscriptions.error.conflict": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "A subscription with this name already exists with a different declaration." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已存在同名但声明不同的订阅。" } }
+      }
+    },
+    "subscriptions.error.config_changed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The configuration changed while saving. Review the latest state and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存时配置已发生变化。请查看最新状态后重试。" } }
+      }
+    },
+    "error.invalid_subscription": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The subscription is invalid. Check the name, URL, and interval." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅无效。请检查名称、地址和刷新间隔。" } }
+      }
+    },
+    "error.subscription_conflict": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "A subscription with this name already exists with a different declaration." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已存在同名但声明不同的订阅。" } }
+      }
+    },
+    "error.config_changed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The configuration changed. Review the latest state and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "配置已发生变化。请查看最新状态后重试。" } }
+      }
+    },
+    "error.unknown": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "An unexpected error occurred." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发生了意外错误。" } }
+      }
+    },
     "error.subscription_refresh_failed": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Subscription refresh failed" } },

@@ -111,11 +111,12 @@ final class PanelNavigationUITests: XCTestCase {
         }
     }
 
-    func testSubscriptionSheetGeometryStaysInsideTheDeclaredBounds() throws {
-        let app = XCUIApplication()
-        app.launch()
-        try open("subscriptions", in: app)
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
 
+    private func openSubscriptionEditor(in app: XCUIApplication) throws -> XCUIElement {
+        try open("subscriptions", in: app)
         let add = app.buttons.matching(
             NSPredicate(format: "label == 'Add Subscription' OR label == '添加订阅'")
         ).firstMatch
@@ -125,22 +126,112 @@ final class PanelNavigationUITests: XCTestCase {
         add.click()
 
         let sheet = app.sheets.firstMatch
-        let container: XCUIElement
+        let editor = element("subscription.editor.root", in: app)
         if sheet.waitForExistence(timeout: 5) {
-            container = sheet
-        } else {
-            let editor = app.descendants(matching: .any)
-                .matching(identifier: "subscription.editor.root")
-                .firstMatch
-            guard editor.waitForExistence(timeout: 5) else {
-                throw XCTSkip("no sheet window is exposed to accessibility")
-            }
-            container = editor
+            return sheet
         }
+        guard editor.waitForExistence(timeout: 5) else {
+            throw XCTSkip("no sheet window is exposed to accessibility")
+        }
+        return editor
+    }
+
+    private func assertInside(_ element: XCUIElement, in container: XCUIElement) {
+        let frame = element.frame
+        let visible = container.frame
+        XCTAssertGreaterThanOrEqual(frame.minX, visible.minX - 1)
+        XCTAssertLessThanOrEqual(frame.maxX, visible.maxX + 1)
+        XCTAssertGreaterThanOrEqual(frame.minY, visible.minY - 1)
+        XCTAssertLessThanOrEqual(frame.maxY, visible.maxY + 1)
+    }
+
+    func testSubscriptionSheetGeometryStaysInsideTheDeclaredBounds() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let container = try openSubscriptionEditor(in: app)
+
         let frame = container.frame
         XCTAssertGreaterThanOrEqual(frame.width, 447)
         XCTAssertLessThanOrEqual(frame.width, 641)
         XCTAssertGreaterThanOrEqual(frame.height, 239)
         XCTAssertLessThanOrEqual(frame.height, 481)
+
+        let toggle = element("subscription.editor.custom_interval", in: app)
+        let stepper = element("subscription.editor.interval_stepper", in: app)
+        let value = element("subscription.editor.interval_value", in: app)
+        let save = element("subscription.editor.save", in: app)
+        let cancel = element("subscription.editor.cancel", in: app)
+        for control in [toggle, stepper, value, save, cancel] {
+            XCTAssertTrue(control.waitForExistence(timeout: 5))
+            assertInside(control, in: container)
+        }
+        XCTAssertTrue(String(describing: stepper.value).contains("360"))
+        XCTAssertTrue(value.label.contains("360") || value.value.debugDescription.contains("360"))
+        XCTAssertTrue(stepper.isHittable)
+        XCTAssertTrue(save.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+
+        let expanded = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        expanded.name = "Subscription form expanded"
+        add(expanded)
+
+        stepper.click()
+        let beforeKey = String(describing: stepper.value) + value.label + value.value.debugDescription
+        app.typeKey(.upArrow, modifierFlags: [])
+        let afterKey = String(describing: stepper.value) + value.label + value.value.debugDescription
+        XCTAssertNotEqual(afterKey, beforeKey)
+
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("subscription.editor.root", in: app).waitForNonExistence(timeout: 3))
+    }
+
+    func testSubscriptionFormShowsFieldErrorsAndKeepsButtonsReachable() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let container = try openSubscriptionEditor(in: app)
+
+        let name = element("subscription.editor.name", in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.click()
+        name.typeText("中文订阅")
+        element("subscription.editor.save", in: app).click()
+
+        let nameError = element("subscription.editor.name_error", in: app)
+        let urlError = element("subscription.editor.url_error", in: app)
+        XCTAssertTrue(nameError.waitForExistence(timeout: 3))
+        XCTAssertTrue(urlError.waitForExistence(timeout: 3))
+        XCTAssertTrue(name.isFocused)
+        assertInside(nameError, in: container)
+        assertInside(urlError, in: container)
+
+        let save = element("subscription.editor.save", in: app)
+        let cancel = element("subscription.editor.cancel", in: app)
+        XCTAssertTrue(save.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+
+        let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        failure.name = "Subscription form with field errors"
+        add(failure)
+
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("subscription.editor.root", in: app).waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'error.'")).firstMatch.exists)
+    }
+
+    func testSubscriptionKeyboardSubmissionUsesTheSameValidation() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let container = try openSubscriptionEditor(in: app)
+
+        let name = element("subscription.editor.name", in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.click()
+        name.typeText("中文订阅")
+        app.typeKey(.return, modifierFlags: [])
+
+        let nameError = element("subscription.editor.name_error", in: app)
+        XCTAssertTrue(nameError.waitForExistence(timeout: 3))
+        XCTAssertTrue(name.isFocused)
+        assertInside(nameError, in: container)
     }
 }

@@ -37,6 +37,13 @@ final class LocalizationTests: XCTestCase {
             "settings.action.reveal_config", "settings.action.reload_config",
             "settings.section.network", "settings.section.diagnostics",
             "settings.section.about", "error.subscription_refresh_failed",
+            "error.invalid_subscription", "error.subscription_conflict",
+            "error.config_changed", "error.unknown",
+            "subscriptions.error.name_empty", "subscriptions.error.name_too_long",
+            "subscriptions.error.name_invalid_start", "subscriptions.error.name_invalid_character",
+            "subscriptions.error.url_required", "subscriptions.error.url_invalid",
+            "subscriptions.error.interval_invalid", "subscriptions.error.invalid_subscription",
+            "subscriptions.error.conflict", "subscriptions.error.config_changed",
         ]
         for key in keys {
             XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)
@@ -53,5 +60,24 @@ final class LocalizationTests: XCTestCase {
             let zh = try value(key, language: "zh-Hans", in: strings)
             XCTAssertEqual(en.components(separatedBy: "%@").count, zh.components(separatedBy: "%@").count, key)
         }
+    }
+
+    // The fallback contract for unknown error codes, checked through the
+    // catalog: Localization.errorText is not called here on purpose. The test
+    // target does not compile UI/Localization.swift (CI #52: a test-target
+    // file that references Localization fails CI with "cannot find
+    // 'Localization' in scope"), so the guarantee this target can check is
+    // that the fallback key exists with a real human-readable value in both
+    // languages and that the unknown code itself has no entry.
+    func testErrorTextFallsBackForUnknownCode() throws {
+        let root = try catalog()
+        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        XCTAssertNil(strings["totally_unknown_code"])
+        let en = try value("error.unknown", language: "en", in: strings)
+        let zh = try value("error.unknown", language: "zh-Hans", in: strings)
+        XCTAssertFalse(en.isEmpty)
+        XCTAssertFalse(zh.isEmpty)
+        XCTAssertNotEqual(en, "error.unknown")
+        XCTAssertNotEqual(zh, "error.unknown")
     }
 }

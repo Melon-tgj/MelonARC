@@ -18,4 +18,15 @@ enum Localization {
     static func format(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: NSLocalizedString(key, bundle: .main, comment: ""), arguments: arguments)
     }
+
+    /// Maps an API error code to a localized message. Unknown codes fall back to a
+    /// generic prompt; the raw code stays in the diagnostic detail.
+    static func errorText(_ code: String) -> String {
+        let key = "error.\(code)"
+        let value = NSLocalizedString(key, bundle: .main, comment: "")
+        if value == key {
+            return NSLocalizedString("error.unknown", bundle: .main, comment: "")
+        }
+        return value
+    }
 }

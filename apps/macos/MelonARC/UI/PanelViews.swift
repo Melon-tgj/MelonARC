@@ -132,11 +132,11 @@ struct PanelStatus: View {
             if writeFailure != nil || failure != nil {
                 VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
                     if let writeFailure {
-                        Text(Localization.format("panel.write_error", Localization.text("error.\(writeFailure.code)")))
+                        Text(Localization.format("panel.write_error", Localization.errorText(writeFailure.code)))
                             .foregroundStyle(.orange)
                     }
                     if let failure {
-                        Text(Localization.format("panel.error", Localization.text("error.\(failure.code)")))
+                        Text(Localization.format("panel.error", Localization.errorText(failure.code)))
                             .foregroundStyle(.red)
                         Text(failure.detail)
                             .font(.caption)

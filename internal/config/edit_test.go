@@ -198,3 +198,92 @@ func TestReplaceFileRejectsConcurrentChange(t *testing.T) {
 		t.Fatalf("a stale commit overwrote the file:\n%s", body)
 	}
 }
+
+func TestValidNameMatchesSubscriptionContract(t *testing.T) {
+	valid := []string{
+		"daily",
+		"Daily-1",
+		"under_score",
+		"team/feed",
+		"a.b/c_d-e",
+		"A1",
+		"_ok",
+		strings.Repeat("a", 128),
+	}
+	for _, name := range valid {
+		if err := validName(name); err != nil {
+			t.Fatalf("validName(%q) rejected: %v", name, err)
+		}
+	}
+	invalid := []string{
+		"",
+		"中文订阅",
+		"internal space",
+		"-bad",
+		".bad",
+		"/bad",
+		strings.Repeat("a", 129),
+	}
+	for _, name := range invalid {
+		if err := validName(name); err == nil {
+			t.Fatalf("validName(%q) accepted", name)
+		}
+	}
+}
+
+func TestEditSubscriptionNameValidationCases(t *testing.T) {
+	original := "[Rule]\nFINAL,direct\n"
+	cases := []struct {
+		name     string
+		patch    SubscriptionPatch
+		wantErr  bool
+		changed  bool
+		conflict bool
+	}{
+		{name: "chinese", patch: SubscriptionPatch{Name: "中文订阅", URL: "https://example.com/a"}, wantErr: true},
+		{name: "internal space", patch: SubscriptionPatch{Name: "internal space", URL: "https://example.com/a"}, wantErr: true},
+		{name: "underscore start", patch: SubscriptionPatch{Name: "_ok", URL: "https://example.com/a"}, wantErr: false, changed: true},
+		{name: "invalid first", patch: SubscriptionPatch{Name: "-bad", URL: "https://example.com/a"}, wantErr: true},
+		{name: "legal slash", patch: SubscriptionPatch{Name: "team/feed", URL: "https://example.com/a"}, wantErr: false, changed: true},
+		{name: "128 bytes", patch: SubscriptionPatch{Name: strings.Repeat("a", 128), URL: "https://example.com/a"}, wantErr: false, changed: true},
+		{name: "129 bytes", patch: SubscriptionPatch{Name: strings.Repeat("a", 129), URL: "https://example.com/a"}, wantErr: true},
+	}
+	for _, tc := range cases {
+		updated, changed, err := EditSubscription([]byte(original), tc.patch)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if changed != tc.changed {
+			t.Fatalf("%s: changed=%v want %v", tc.name, changed, tc.changed)
+		}
+		if !strings.Contains(string(updated), tc.patch.Name+" = ") {
+			t.Fatalf("%s: missing name in output:\n%s", tc.name, updated)
+		}
+	}
+}
+
+func TestEditSubscriptionConflictAndIdempotentCases(t *testing.T) {
+	patch := SubscriptionPatch{Name: "daily", URL: "https://example.com/a", Interval: 12 * time.Hour}
+	original, changed, err := EditSubscription([]byte("[Rule]\nFINAL,direct\n"), patch)
+	if err != nil || !changed {
+		t.Fatalf("first: changed=%v err=%v", changed, err)
+	}
+	again, changed, err := EditSubscription(original, patch)
+	if err != nil || changed {
+		t.Fatalf("idempotent: changed=%v err=%v", changed, err)
+	}
+	if string(again) != string(original) {
+		t.Fatal("idempotent edit rewrote content")
+	}
+	_, _, err = EditSubscription(original, SubscriptionPatch{Name: "daily", URL: "https://example.com/b", Interval: 12 * time.Hour})
+	var conflict *SubscriptionConflict
+	if !errors.As(err, &conflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+}

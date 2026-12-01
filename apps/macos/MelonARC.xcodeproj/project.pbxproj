@@ -63,6 +63,9 @@
 		1A0000000000000000000243 /* PanelCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000133 /* PanelCard.swift */; };
 		1A0000000000000000000244 /* PanelDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000134 /* PanelDetailView.swift */; };
 		1A0000000000000000000245 /* PanelStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000135 /* PanelStateTests.swift */; };
+		1A0000000000000000000256 /* SubscriptionNameValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000140 /* SubscriptionNameValidator.swift */; };
+		1A0000000000000000000257 /* SubscriptionNameValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000140 /* SubscriptionNameValidator.swift */; };
+		1A0000000000000000000258 /* SubscriptionNameValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000141 /* SubscriptionNameValidatorTests.swift */; };
 		1A0000000000000000000246 /* ReleaseVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000136 /* ReleaseVersion.swift */; };
 		1A0000000000000000000247 /* ReleaseUpdateService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000137 /* ReleaseUpdateService.swift */; };
 		1A0000000000000000000248 /* UpdateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000138 /* UpdateModel.swift */; };
@@ -161,6 +164,8 @@
 		1A0000000000000000000133 /* PanelCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelCard.swift; sourceTree = "<group>"; };
 		1A0000000000000000000134 /* PanelDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelDetailView.swift; sourceTree = "<group>"; };
 		1A0000000000000000000135 /* PanelStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelStateTests.swift; sourceTree = "<group>"; };
+		1A0000000000000000000140 /* SubscriptionNameValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionNameValidator.swift; sourceTree = "<group>"; };
+		1A0000000000000000000141 /* SubscriptionNameValidatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionNameValidatorTests.swift; sourceTree = "<group>"; };
 		1A0000000000000000000136 /* ReleaseVersion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseVersion.swift; sourceTree = "<group>"; };
 		1A0000000000000000000137 /* ReleaseUpdateService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseUpdateService.swift; sourceTree = "<group>"; };
 		1A0000000000000000000138 /* UpdateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateModel.swift; sourceTree = "<group>"; };
@@ -252,6 +257,7 @@
 				1A0000000000000000000105 /* APIAddress.swift */,
 				1A0000000000000000000106 /* ShellSettings.swift */,
 				1A0000000000000000000107 /* APIModels.swift */,
+				1A0000000000000000000140 /* SubscriptionNameValidator.swift */,
 				1A0000000000000000000108 /* APIClient.swift */,
 				1A0000000000000000000109 /* CoreSupervisor.swift */,
 				1A000000000000000000010A /* FirstRunConfig.swift */,
@@ -319,6 +325,7 @@
 				1A0000000000000000000122 /* APIModelsTests.swift */,
 				1A0000000000000000000123 /* LocalizationTests.swift */,
 				1A0000000000000000000135 /* PanelStateTests.swift */,
+				1A0000000000000000000141 /* SubscriptionNameValidatorTests.swift */,
 				1A000000000000000000013A /* ReleaseVersionTests.swift */,
 				1A000000000000000000013B /* ReleaseUpdateTests.swift */,
 				1A000000000000000000013F /* OverviewModelTests.swift */,
@@ -473,6 +480,7 @@
 				1A0000000000000000000205 /* APIAddress.swift in Sources */,
 				1A0000000000000000000206 /* ShellSettings.swift in Sources */,
 				1A0000000000000000000207 /* APIModels.swift in Sources */,
+				1A0000000000000000000256 /* SubscriptionNameValidator.swift in Sources */,
 				1A0000000000000000000208 /* APIClient.swift in Sources */,
 				1A0000000000000000000209 /* CoreSupervisor.swift in Sources */,
 				1A000000000000000000020A /* FirstRunConfig.swift in Sources */,
@@ -526,6 +534,8 @@
 				1A0000000000000000000234 /* APIModelsTests.swift in Sources */,
 				1A0000000000000000000235 /* LocalizationTests.swift in Sources */,
 				1A0000000000000000000245 /* PanelStateTests.swift in Sources */,
+				1A0000000000000000000257 /* SubscriptionNameValidator.swift in Sources */,
+				1A0000000000000000000258 /* SubscriptionNameValidatorTests.swift in Sources */,
 				1A000000000000000000024A /* ReleaseVersion.swift in Sources */,
 				1A000000000000000000024B /* ReleaseUpdateService.swift in Sources */,
 				1A000000000000000000024C /* ReleaseVersionTests.swift in Sources */,
