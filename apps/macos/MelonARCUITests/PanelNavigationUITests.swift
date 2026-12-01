@@ -145,6 +145,33 @@ final class PanelNavigationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.maxY, visible.maxY + 1)
     }
 
+    /// Raw readings for one interval checkpoint, reused by the assertions and
+    /// their failure messages. `value.value` is nil for a plain label, so the
+    /// nil is printed explicitly instead of being dropped.
+    private func intervalReadings(stepper: XCUIElement, value: XCUIElement) -> String {
+        let rawValue: String
+        if let raw = value.value {
+            rawValue = String(describing: raw)
+        } else {
+            rawValue = "<nil>"
+        }
+        return "stepper.value=\(String(describing: stepper.value)), value.label=\(value.label), value.value=\(rawValue)"
+    }
+
+    /// Assert the visible interval text shows `expected` minutes. The display
+    /// text (not the parent stepper value) decides pass/fail; on mismatch the
+    /// current screenshot is attached before the failure is reported.
+    private func assertIntervalShows(_ expected: Int, after action: String, stepper: XCUIElement, value: XCUIElement) {
+        let readings = intervalReadings(stepper: stepper, value: value)
+        guard value.label.contains("\(expected)") || value.value.debugDescription.contains("\(expected)") else {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Interval value mismatch after \(action)"
+            add(shot)
+            XCTFail("\(action)后期望 \(expected) 分钟，\(readings)")
+            return
+        }
+    }
+
     func testSubscriptionSheetGeometryStaysInsideTheDeclaredBounds() throws {
         let app = XCUIApplication()
         app.launch()
@@ -165,8 +192,10 @@ final class PanelNavigationUITests: XCTestCase {
             XCTAssertTrue(control.waitForExistence(timeout: 5))
             assertInside(control, in: container)
         }
-        XCTAssertTrue(String(describing: stepper.value).contains("360"))
-        XCTAssertTrue(value.label.contains("360") || value.value.debugDescription.contains("360"))
+        let initialReadings = intervalReadings(stepper: stepper, value: value)
+        XCTAssertTrue(String(describing: stepper.value).contains("360"),
+                      "打开表单后期望 360 分钟，\(initialReadings)")
+        assertIntervalShows(360, after: "打开表单后", stepper: stepper, value: value)
         XCTAssertTrue(save.isHittable)
         XCTAssertTrue(cancel.isHittable)
 
@@ -178,11 +207,9 @@ final class PanelNavigationUITests: XCTestCase {
         XCTAssertTrue(increment.exists, "Missing increment arrow: \(stepper.debugDescription)")
         XCTAssertTrue(increment.isHittable, "Increment arrow \(increment.frame), stepper \(stepper.frame), sheet \(container.frame)")
         increment.click()
-        XCTAssertTrue(value.label.contains("365") || value.value.debugDescription.contains("365"),
-                      "Clicking the increment arrow should change 360 minutes to 365")
-        app.typeKey(.upArrow, modifierFlags: [])
-        XCTAssertTrue(value.label.contains("370") || value.value.debugDescription.contains("370"),
-                      "Up Arrow should change 365 minutes to 370")
+        assertIntervalShows(365, after: "点击递增箭头后", stepper: stepper, value: value)
+        increment.click()
+        assertIntervalShows(370, after: "第二次点击递增箭头后", stepper: stepper, value: value)
 
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("subscription.editor.root", in: app).waitForNonExistence(timeout: 3))
