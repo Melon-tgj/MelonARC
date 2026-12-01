@@ -157,7 +157,7 @@ final class PanelNavigationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.height, 481)
 
         let toggle = element("subscription.editor.custom_interval", in: app)
-        let stepper = element("subscription.editor.interval_stepper", in: app)
+        let stepper = container.steppers["subscription.editor.interval_stepper"]
         let value = element("subscription.editor.interval_value", in: app)
         let save = element("subscription.editor.save", in: app)
         let cancel = element("subscription.editor.cancel", in: app)
@@ -167,7 +167,6 @@ final class PanelNavigationUITests: XCTestCase {
         }
         XCTAssertTrue(String(describing: stepper.value).contains("360"))
         XCTAssertTrue(value.label.contains("360") || value.value.debugDescription.contains("360"))
-        XCTAssertTrue(stepper.isHittable)
         XCTAssertTrue(save.isHittable)
         XCTAssertTrue(cancel.isHittable)
 
@@ -175,11 +174,15 @@ final class PanelNavigationUITests: XCTestCase {
         expanded.name = "Subscription form expanded"
         add(expanded)
 
-        stepper.click()
-        let beforeKey = String(describing: stepper.value) + value.label + value.value.debugDescription
+        let increment = stepper.incrementArrows.firstMatch
+        XCTAssertTrue(increment.exists, "Missing increment arrow: \(stepper.debugDescription)")
+        XCTAssertTrue(increment.isHittable, "Increment arrow \(increment.frame), stepper \(stepper.frame), sheet \(container.frame)")
+        increment.click()
+        XCTAssertTrue(value.label.contains("365") || value.value.debugDescription.contains("365"),
+                      "Clicking the increment arrow should change 360 minutes to 365")
         app.typeKey(.upArrow, modifierFlags: [])
-        let afterKey = String(describing: stepper.value) + value.label + value.value.debugDescription
-        XCTAssertNotEqual(afterKey, beforeKey)
+        XCTAssertTrue(value.label.contains("370") || value.value.debugDescription.contains("370"),
+                      "Up Arrow should change 365 minutes to 370")
 
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("subscription.editor.root", in: app).waitForNonExistence(timeout: 3))
