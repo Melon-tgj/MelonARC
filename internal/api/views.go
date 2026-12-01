@@ -77,6 +77,19 @@ type ConfigView struct {
 	// is empty when the running process and the file agree, and it stays
 	// until a restart, however many reloads happened in between.
 	PendingRestart []string `json:"pending_restart"`
+	// RoutingSummary describes the installed FINAL target. It comes from the
+	// compiled routing snapshot, not from a paged rule list. Nil on cores that
+	// do not report it.
+	RoutingSummary *RoutingSummaryView `json:"routing_summary,omitempty"`
+}
+
+// RoutingSummaryView is the default routing outcome read from the compiled
+// program. HasFinal=false means the program has no FINAL rule.
+type RoutingSummaryView struct {
+	// HasFinal reports whether a FINAL rule exists in the compiled program.
+	HasFinal bool `json:"has_final"`
+	// DefaultTarget is the FINAL rule target when HasFinal is true.
+	DefaultTarget string `json:"default_target,omitempty"`
 }
 
 // SystemProxyState is the display state of the desktop proxy takeover. The

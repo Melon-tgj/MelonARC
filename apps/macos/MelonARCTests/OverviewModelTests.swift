@@ -156,6 +156,31 @@ final class OverviewModelTests: XCTestCase {
         XCTAssertFalse(model.isRunning)
     }
 
+    func testPoliciesLoaderPopulatesGroupNamesForDefaultTarget() throws {
+        let responded = expectation(description: "the policies read finished")
+        let groups = [
+            PolicyView(name: "QAFeed", type: "select", active: "Beta", healthyMembers: 1, allUnhealthy: false, members: []),
+            PolicyView(name: "Other", type: "select", active: "Alpha", healthyMembers: 0, allUnhealthy: false, members: []),
+        ]
+        let model = OverviewModel(
+            statusLoader: { try self.status("ready") },
+            configurationLoader: { try self.configuration() },
+            policiesLoader: {
+                responded.fulfill()
+                return groups
+            }
+        )
+        model.refresh()
+        wait(for: [responded], timeout: 2)
+
+        let read = expectation(description: "the policies reached the interface")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            XCTAssertEqual(model.policies?.map(\.name), ["QAFeed", "Other"])
+            read.fulfill()
+        }
+        wait(for: [read], timeout: 2)
+    }
+
     func testMissingTokenIsReportedForBothReads() throws {
         let responded = expectation(description: "both reads failed")
         let model = OverviewModel(

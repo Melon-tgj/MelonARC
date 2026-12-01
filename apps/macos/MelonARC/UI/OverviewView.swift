@@ -29,6 +29,7 @@ struct InfoRow: View {
 struct OverviewView: View {
     @ObservedObject var model: OverviewModel
     @ObservedObject var environment: AppEnvironment
+    @Binding var selection: String?
 
     var body: some View {
         ScrollView {
@@ -47,7 +48,7 @@ struct OverviewView: View {
                         routingCard
                     }
                 }
-                if model.statusFailure != nil || model.configurationFailure != nil {
+                if model.statusFailure != nil || model.configurationFailure != nil || model.subscriptionsFailure != nil {
                     problemCard
                 }
                 footer
@@ -105,6 +106,7 @@ struct OverviewView: View {
             actions: { EmptyView() }
         ) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
+                InfoRow(titleKey: "overview.field.status", value: coreStatusText)
                 InfoRow(titleKey: "overview.field.version", value: model.status?.version ?? unknownValue)
                 InfoRow(
                     titleKey: "overview.field.uptime",
@@ -131,9 +133,14 @@ struct OverviewView: View {
             actions: { EmptyView() }
         ) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
-                InfoRow(titleKey: "overview.field.system_proxy_state", value: proxyStateText)
+                InfoRow(titleKey: "overview.field.proxy_source", value: proxyStateText)
                 InfoRow(titleKey: "overview.field.inbound", value: inboundText)
                 InfoRow(titleKey: "overview.field.tun", value: Localization.text("common.not_implemented"))
+                if let hint = proxyManualHint {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let configurationFailure = model.configurationFailure {
                     Text(Localization.format(
                         "overview.config.error",
@@ -158,6 +165,8 @@ struct OverviewView: View {
             actions: { EmptyView() }
         ) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
+                InfoRow(titleKey: "overview.field.default_target", value: defaultTargetText)
+                defaultTargetActions
                 InfoRow(
                     titleKey: "overview.field.rules",
                     value: model.status.map { String($0.ruleCount) } ?? unknownValue
@@ -172,6 +181,46 @@ struct OverviewView: View {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private var defaultTargetActions: some View {
+        if let summary = model.configuration?.routingSummary {
+            if !summary.hasFinal {
+                HStack(spacing: LayoutMetrics.actionGap) {
+                    Button(Localization.text("overview.default_target.view_rules")) { selection = PanelRegistry.rules.id }
+                        .buttonStyle(.link)
+                    Button(Localization.text("overview.default_target.view_connections")) { selection = PanelRegistry.connections.id }
+                        .buttonStyle(.link)
+                }
+            }
+        } else if model.configuration != nil {
+            HStack(spacing: LayoutMetrics.actionGap) {
+                Button(Localization.text("overview.default_target.view_rules")) { selection = PanelRegistry.rules.id }
+                    .buttonStyle(.link)
+                Button(Localization.text("overview.default_target.view_connections")) { selection = PanelRegistry.connections.id }
+                    .buttonStyle(.link)
+            }
+        }
+    }
+
+    private var defaultTargetText: String {
+        guard let configuration = model.configuration else {
+            return unknownValue
+        }
+        guard let summary = configuration.routingSummary else {
+            return Localization.text("overview.default_target.unknown")
+        }
+        guard summary.hasFinal, let target = summary.defaultTarget, !target.isEmpty else {
+            return Localization.text("overview.default_target.unset")
+        }
+        if target.caseInsensitiveCompare("DIRECT") == .orderedSame {
+            return Localization.text("overview.default_target.direct")
+        }
+        if model.policies?.contains(where: { $0.name.caseInsensitiveCompare(target) == .orderedSame }) == true {
+            return Localization.format("overview.default_target.group", target)
+        }
+        return Localization.format("overview.default_target.group_unknown", target)
     }
 
     private var problemCard: some View {
@@ -192,6 +241,10 @@ struct OverviewView: View {
                     ))
                     .foregroundStyle(.red)
                 }
+                if let subscriptionsFailure = model.subscriptionsFailure {
+                    Text(Localization.format("overview.config.error", Localization.text("error.\(subscriptionsFailure.code)")))
+                        .foregroundStyle(.red)
+                }
                 if let failure = environment.snapshot.failure {
                     Text(environmentFailureText(failure))
                         .font(.caption)
@@ -208,6 +261,23 @@ struct OverviewView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        if showFirstUseAction {
+            VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
+                Text(Localization.text("overview.first_use.subtitle"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: LayoutMetrics.actionGap) {
+                    Button(Localization.text("overview.action.add_subscription")) { selection = PanelRegistry.subscriptions.id }
+                    Button(Localization.text("overview.action.view_rules")) { selection = PanelRegistry.rules.id }
+                        .buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    private var showFirstUseAction: Bool {
+        guard model.hasLoadedSubscriptions, model.subscriptionsFailure == nil else { return false }
+        return model.subscriptions?.subscriptions.isEmpty == true
     }
 
     private var unknownValue: String {
@@ -240,13 +310,47 @@ struct OverviewView: View {
         }
     }
 
-    private var proxyStateText: String {
-        guard let state = model.configuration?.systemProxyState else {
-            return model.configurationFailure == nil
-                ? Localization.text("overview.proxy.unknown")
-                : Localization.text("overview.state.unknown")
+    private var coreStatusText: String {
+        if model.status != nil {
+            return Localization.text("overview.core.running")
         }
-        return Localization.text(state.state.localizationKey)
+        if let failure = model.statusFailure, failure.code == "decoding" {
+            return Localization.text("overview.core.api_unreadable")
+        }
+        if model.statusFailure != nil, environment.snapshot.state == .running {
+            return Localization.text("overview.core.api_unreadable")
+        }
+        switch environment.snapshot.state {
+        case .running: return Localization.text("overview.core.running")
+        case .starting: return Localization.text("overview.core.starting")
+        case .stopped: return Localization.text("overview.core.stopped")
+        case .crashed: return Localization.text("overview.core.crashed")
+        }
+    }
+
+    private var proxyStateText: String {
+        guard let configuration = model.configuration else {
+            return Localization.text("overview.state.unknown")
+        }
+        guard let state = configuration.systemProxyState else {
+            return Localization.text("overview.proxy_source.unknown")
+        }
+        switch state.state {
+        case .off: return Localization.text("overview.proxy_source.not_taken_over")
+        case .configured: return Localization.text("overview.proxy_source.configured")
+        case .pendingRestart: return Localization.text("overview.proxy_source.pending_restart")
+        case .applied: return Localization.text("overview.proxy_source.applied")
+        case .recoveryFailed: return Localization.text("overview.proxy_source.recovery_failed")
+        case .unknown: return Localization.text("overview.proxy_source.unknown")
+        }
+    }
+
+    private var proxyManualHint: String? {
+        guard let configuration = model.configuration else { return nil }
+        guard configuration.systemProxyState?.state == .off else { return nil }
+        let listen = configuration.httpListen ?? configuration.socks5Listen
+        guard let listen, !listen.isEmpty else { return nil }
+        return Localization.format("overview.proxy_source.hint_manual", listen)
     }
 
     private var pendingRestartText: String {

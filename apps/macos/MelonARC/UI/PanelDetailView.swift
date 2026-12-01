@@ -39,7 +39,7 @@ private struct OverviewDetailView: View {
             }
             Section(Localization.text("overview.section.takeover")) {
                 InfoRow(titleKey: "overview.detail.config", value: environment.settings?.configurationPath.path ?? Localization.text("common.none"), labelWidth: 120)
-                InfoRow(titleKey: "overview.detail.system_proxy", value: Localization.text(environment.overview.configuration?.systemProxyState.state.localizationKey ?? "system_proxy.state.unknown"), labelWidth: 120)
+                InfoRow(titleKey: "overview.detail.system_proxy", value: overviewProxyDetailText, labelWidth: 120)
                 if let event = environment.bootstrapEvent {
                     InfoRow(titleKey: "overview.detail.bootstrap", value: event.path, labelWidth: 120)
                 }
@@ -53,6 +53,23 @@ private struct OverviewDetailView: View {
         .listStyle(.inset)
         .navigationTitle(Localization.text("overview.detail.title"))
     }
+
+    private var overviewProxyDetailText: String {
+        guard let configuration = environment.overview.configuration else {
+            return Localization.text("common.none")
+        }
+        guard let state = configuration.systemProxyState else {
+            return Localization.text("overview.proxy_source.unknown")
+        }
+        switch state.state {
+        case .off: return Localization.text("overview.proxy_source.not_taken_over")
+        case .configured: return Localization.text("overview.proxy_source.configured")
+        case .pendingRestart: return Localization.text("overview.proxy_source.pending_restart")
+        case .applied: return Localization.text("overview.proxy_source.applied")
+        case .recoveryFailed: return Localization.text("overview.proxy_source.recovery_failed")
+        case .unknown: return Localization.text("overview.proxy_source.unknown")
+        }
+    }
 }
 
 private struct PolicyDetailView: View {
@@ -63,32 +80,42 @@ private struct PolicyDetailView: View {
         Group {
             if let group = model.policies.first(where: { $0.name == name }) {
                 List(group.members) { member in
+                    let state = member.probeState
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: member.healthy ? "checkmark.circle" : "xmark.circle")
-                            .foregroundStyle(member.healthy ? .green : .orange)
+                        Image(systemName: policyDetailSymbol(for: state))
+                            .foregroundStyle(policyDetailColor(for: state))
+                            .accessibilityLabel(Text(member.accessibilityLabel))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(member.name)
-                            if let error = member.error, !error.isEmpty {
+                            Text(policyDetailStatus(for: member))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let error = member.error, !error.isEmpty, state == .failed {
                                 Text(error)
                                     .font(.caption)
                                     .foregroundStyle(.orange)
                             }
                         }
                         Spacer()
-                        if member.checked {
-                            Text(Formatting.latency(member.latencyMs))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("policies.unchecked")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if state != .unchecked, member.hasLatency {
+                                Text(Formatting.latency(member.latencyMs))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let checkedAt = member.checkedAt, !checkedAt.isEmpty {
+                                Text(checkedAt)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text(member.accessibilityLabel))
                 }
                 .listStyle(.inset)
             } else {
-                Text("detail.policy.missing")
+                Text(Localization.text("detail.policy.missing"))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -215,6 +242,33 @@ private struct SubscriptionDetailView: View {
             model.recordWriteFailure(error)
         }
         await MainActor.run { refreshing = false }
+    }
+}
+
+private func policyDetailSymbol(for state: PolicyView.Member.ProbeState) -> String {
+    switch state {
+    case .unchecked: return "questionmark.circle"
+    case .available: return "checkmark.circle"
+    case .failed: return "xmark.circle"
+    }
+}
+
+private func policyDetailColor(for state: PolicyView.Member.ProbeState) -> Color {
+    switch state {
+    case .unchecked: return .secondary
+    case .available: return .green
+    case .failed: return .orange
+    }
+}
+
+private func policyDetailStatus(for member: PolicyView.Member) -> String {
+    switch member.probeState {
+    case .unchecked:
+        return Localization.text("policies.unchecked")
+    case .available:
+        return Localization.text("policies.available")
+    case .failed:
+        return Localization.text("policies.failed")
     }
 }
 

@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/melon-tgj/melonarc/internal/api"
 	"github.com/melon-tgj/melonarc/internal/config"
+	"github.com/melon-tgj/melonarc/internal/rules"
 	"github.com/melon-tgj/melonarc/internal/sysproxy"
 )
 
@@ -100,5 +102,67 @@ func TestConfigWithoutProxyStatusIsOff(t *testing.T) {
 	view := state.Config(context.Background())
 	if view.SystemProxyState.State != api.SystemProxyOff || view.SystemProxyState.Applied {
 		t.Fatalf("state = %+v", view.SystemProxyState)
+	}
+}
+
+func TestConfigCarriesRoutingSummary(t *testing.T) {
+	cfg, err := config.Parse([]byte("[General]\nlog-level = info\n[Proxy]\nproxy = ss,1.1.1.1,443,aes-128-gcm,pass\n[Rule]\nFINAL,proxy\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	program, err := compileRules(cfg, nil, testLogger())
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	state := &daemonState{cfg: cfg, program: program}
+	view := state.Config(context.Background())
+	if view.RoutingSummary == nil || !view.RoutingSummary.HasFinal || view.RoutingSummary.DefaultTarget != "proxy" {
+		t.Fatalf("routing_summary = %+v", view.RoutingSummary)
+	}
+
+	noFinal, err := config.Parse([]byte("[General]\nlog-level = info\n[Rule]\nDOMAIN,example.com,DIRECT\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if err := noFinal.Validate(); err == nil {
+		t.Fatal("config without FINAL should not validate")
+	}
+}
+
+func TestConfigWithoutFINALReportsNoDefault(t *testing.T) {
+	program, err := rules.Compile(rules.Options{Rules: []*rules.Rule{{
+		Kind: rules.KindDomain, Payload: "example.com", Target: "DIRECT", Source: "config", Line: 1,
+	}}})
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	state := &daemonState{program: program, cfg: &config.Config{}}
+	view := state.Config(context.Background())
+	if view.RoutingSummary == nil || view.RoutingSummary.HasFinal || view.RoutingSummary.DefaultTarget != "" {
+		t.Fatalf("routing_summary = %+v", view.RoutingSummary)
+	}
+}
+
+func TestConfigRoutingSummaryIndependentFromRulePagination(t *testing.T) {
+	rs := make([]*rules.Rule, 0, 206)
+	for i := 0; i < 205; i++ {
+		rs = append(rs, &rules.Rule{Kind: rules.KindDomain, Payload: fmt.Sprintf("d%d.example.com", i), Target: "DIRECT", Source: "config", Line: i + 1})
+	}
+	rs = append(rs, &rules.Rule{Kind: rules.KindFinal, Target: "proxy", Source: "config", Line: 206})
+	program, err := rules.Compile(rules.Options{Rules: rs})
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	state := &daemonState{program: program, cfg: &config.Config{}}
+	view := state.Config(context.Background())
+	if view.RoutingSummary == nil || !view.RoutingSummary.HasFinal || view.RoutingSummary.DefaultTarget != "proxy" {
+		t.Fatalf("routing_summary = %+v", view.RoutingSummary)
+	}
+	page := state.Rules(context.Background(), 200)
+	if page.Total != 206 || page.Limit != 200 || len(page.Rules) != 200 {
+		t.Fatalf("page total=%d limit=%d len=%d", page.Total, page.Limit, len(page.Rules))
 	}
 }

@@ -32,7 +32,9 @@ final class LocalizationTests: XCTestCase {
             "settings.system_proxy.enabled", "settings.tun.note",
             "subscriptions.action.add", "subscriptions.empty.title",
             "connections.empty.title", "panel.state.loading", "panel.state.retry",
-            "overview.proxy.unknown", "overview.state.unknown",
+            "overview.proxy_source.unknown", "overview.state.unknown",
+            "overview.default_target.unknown", "overview.default_target.unset",
+            "settings.action.reveal_config", "settings.action.reload_config",
             "settings.section.network", "settings.section.diagnostics",
             "settings.section.about", "error.subscription_refresh_failed",
         ]

@@ -199,6 +199,16 @@ final class AppEnvironment: ObservableObject {
         supervisor?.restart()
     }
 
+    @discardableResult
+    func reloadConfiguration() async throws -> ReloadView {
+        guard let apiClient else {
+            throw APIError.unreachable("the API client is not available")
+        }
+        let view = try await apiClient.reloadConfiguration()
+        await MainActor.run { overview.refresh() }
+        return view
+    }
+
     // MARK: - Panels
 
     /// Starts exactly the page being shown. The sidebar is generated from the

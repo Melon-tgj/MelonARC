@@ -58,7 +58,7 @@ struct ProxyDraft: Equatable {
             }
         }
 
-        state = configuration.systemProxyState
+        state = configuration.systemProxyState ?? SystemProxyStateView(state: .off)
         self.identity = identity
         self.source = source
     }

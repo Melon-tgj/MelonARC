@@ -200,7 +200,8 @@ func (s *daemonState) Status(context.Context) api.StatusView {
 // table names internal services, so both are left out. The number of mappings is
 // reported so an operator can tell the section was read at all.
 func (s *daemonState) Config(context.Context) api.ConfigView {
-	cfg := s.snapshot().cfg
+	snap := s.snapshot()
+	cfg := snap.cfg
 	fallback := config.DNSFallbackSystem
 	if !cfg.General.FallbackToSystem() {
 		fallback = config.DNSFallbackNone
@@ -233,6 +234,7 @@ func (s *daemonState) Config(context.Context) api.ConfigView {
 		view.TUNRoutes = append([]string(nil), cfg.General.TUN.Routes...)
 	}
 	view.SystemProxyState = s.systemProxyStateView(cfg.General.SystemProxy, view.PendingRestart)
+	view.RoutingSummary = s.routingSummaryView(snap.program)
 	for _, p := range cfg.Proxies {
 		view.Proxies = append(view.Proxies, api.ProxyView{
 			Name: p.Name, Type: p.Type, Server: p.Server, Port: p.Port,
@@ -251,6 +253,17 @@ func (s *daemonState) Config(context.Context) api.ConfigView {
 		view.RuleSets = append(view.RuleSets, api.RuleSetView{Name: rs.Name, Path: rs.Path})
 	}
 	return view
+}
+
+func (s *daemonState) routingSummaryView(program *rules.Program) *api.RoutingSummaryView {
+	if program == nil {
+		return &api.RoutingSummaryView{}
+	}
+	target, ok := program.FinalTarget()
+	if !ok {
+		return &api.RoutingSummaryView{}
+	}
+	return &api.RoutingSummaryView{HasFinal: true, DefaultTarget: target}
 }
 
 // systemProxyStateView collapses the configuration and the runtime takeover

@@ -54,3 +54,32 @@ func TestConfigZeroStateDecodesAsOff(t *testing.T) {
 		t.Fatalf("zero state = %+v", view.SystemProxyState)
 	}
 }
+
+// TestConfigCarriesRoutingSummary checks that config responses expose the FINAL
+// target read from the compiled snapshot. An older core omits routing_summary;
+// decoding must still work.
+func TestConfigCarriesRoutingSummary(t *testing.T) {
+	p := &fakeProvider{config: ConfigView{
+		LogLevel:       "info",
+		RoutingSummary: &RoutingSummaryView{HasFinal: true, DefaultTarget: "DIRECT"},
+	}}
+	s := newTestServer(t, p)
+	rec := request(t, s, http.MethodGet, "/v1/config", "test-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	view := decode[ConfigView](t, rec)
+	if view.RoutingSummary == nil || !view.RoutingSummary.HasFinal || view.RoutingSummary.DefaultTarget != "DIRECT" {
+		t.Fatalf("routing_summary = %+v", view.RoutingSummary)
+	}
+}
+
+func TestConfigWithoutRoutingSummaryDecodes(t *testing.T) {
+	var view ConfigView
+	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &view); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if view.RoutingSummary != nil {
+		t.Fatalf("routing_summary = %+v, want nil", view.RoutingSummary)
+	}
+}

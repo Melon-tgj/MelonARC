@@ -96,6 +96,10 @@ final class PanelStateTests: XCTestCase {
             XCTAssertEqual(error, .unauthorized)
         }
         XCTAssertEqual(model.result(for: "demo")?.phase, .failed)
-        XCTAssertEqual(model.result(for: "demo")?.failure, .unauthorized)
+        if case .unauthorized? = model.result(for: "demo")?.failure {
+            // expected
+        } else {
+            XCTFail("expected unauthorized, got \(String(describing: model.result(for: "demo")?.failure))")
+        }
     }
 }

@@ -15,18 +15,32 @@ final class APIModelsTests: XCTestCase {
          "detail":"a takeover record was kept"},"pending_restart":[]}
         """
         let view = try decoder().decode(ConfigurationView.self, from: Data(raw.utf8))
-        XCTAssertEqual(view.systemProxyState.state, .recoveryFailed)
-        XCTAssertTrue(view.systemProxyState.configured)
-        XCTAssertTrue(view.systemProxyState.recoveryFailed)
-        XCTAssertEqual(view.systemProxyState.detail, "a takeover record was kept")
-        XCTAssertEqual(view.systemProxyState.state.localizationKey, "system_proxy.state.recovery_failed")
+        XCTAssertEqual(view.systemProxyState?.state, .recoveryFailed)
+        XCTAssertEqual(view.systemProxyState?.configured, true)
+        XCTAssertEqual(view.systemProxyState?.recoveryFailed, true)
+        XCTAssertEqual(view.systemProxyState?.detail, "a takeover record was kept")
+        XCTAssertEqual(view.systemProxyState?.state.localizationKey, "system_proxy.state.recovery_failed")
     }
 
-    func testAnOlderCoreWithoutTheFourStateViewDecodesAsOff() throws {
+    func testAConfigWithoutSystemProxyStateKeepsItUnknown() throws {
         let raw = #"{"log_level":"info","system_proxy":false,"pending_restart":[]}"#
         let view = try decoder().decode(ConfigurationView.self, from: Data(raw.utf8))
-        XCTAssertEqual(view.systemProxyState.state, .off)
-        XCTAssertFalse(view.systemProxyState.applied)
+        XCTAssertNil(view.systemProxyState)
+    }
+
+    func testConfigurationDecodesRoutingSummary() throws {
+        let raw = """
+        {"log_level":"info","system_proxy":false,"pending_restart":[],"routing_summary":{"has_final":true,"default_target":"DIRECT"}}
+        """
+        let view = try decoder().decode(ConfigurationView.self, from: Data(raw.utf8))
+        XCTAssertEqual(view.routingSummary?.hasFinal, true)
+        XCTAssertEqual(view.routingSummary?.defaultTarget, "DIRECT")
+    }
+
+    func testAnOlderCoreWithoutRoutingSummaryDecodes() throws {
+        let raw = #"{"log_level":"info","system_proxy":false,"pending_restart":[]}"#
+        let view = try decoder().decode(ConfigurationView.self, from: Data(raw.utf8))
+        XCTAssertNil(view.routingSummary)
     }
 
     func testAnUnknownStateIsNotReportedAsOff() throws {
@@ -194,4 +208,35 @@ final class APIModelsTests: XCTestCase {
         XCTAssertTrue(draft.enabled)
         XCTAssertFalse(draft.isDirty)
     }
+
+    func testPolicyMemberProbeStatesDistinguishUncheckedAvailableFailed() {
+        let unchecked = PolicyView.Member(name: "a", healthy: false, checked: false, latencyMs: 0, checkedAt: nil, failures: 0, error: nil)
+        XCTAssertEqual(unchecked.probeState, .unchecked)
+        XCTAssertFalse(unchecked.hasLatency)
+
+        let available = PolicyView.Member(name: "b", healthy: true, checked: true, latencyMs: 42, checkedAt: "2026-11-30T00:00:00Z", failures: 0, error: nil)
+        XCTAssertEqual(available.probeState, .available)
+        XCTAssertTrue(available.hasLatency)
+
+        let failed = PolicyView.Member(name: "c", healthy: false, checked: true, latencyMs: 0, checkedAt: "2026-11-30T00:00:00Z", failures: 1, error: "timeout")
+        XCTAssertEqual(failed.probeState, .failed)
+    }
+
+    func testPolicyGroupCountsUncheckedSeparately() {
+        let group = PolicyView(
+            name: "g",
+            type: "select",
+            active: "b",
+            healthyMembers: 1,
+            allUnhealthy: false,
+            members: [
+                PolicyView.Member(name: "a", healthy: false, checked: false, latencyMs: 0, checkedAt: nil, failures: 0, error: nil),
+                PolicyView.Member(name: "b", healthy: true, checked: true, latencyMs: 10, checkedAt: "2026-11-30T00:00:00Z", failures: 0, error: nil),
+                PolicyView.Member(name: "c", healthy: false, checked: true, latencyMs: 0, checkedAt: "2026-11-30T00:00:00Z", failures: 1, error: "timeout"),
+            ]
+        )
+        XCTAssertEqual(group.uncheckedMembers, 1)
+        XCTAssertEqual(group.availableMembers, 1)
+        XCTAssertEqual(group.failedMembers, 1)
+     }
 }

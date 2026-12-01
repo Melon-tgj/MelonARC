@@ -267,6 +267,16 @@ func (p *Program) Rules() []*Rule { return append([]*Rule(nil), p.rules...) }
 // Len returns the number of compiled rules.
 func (p *Program) Len() int { return len(p.rules) }
 
+// FinalTarget returns the target of the FINAL rule and reports whether one
+// exists. It reads the compiled snapshot, so callers do not depend on the
+// paged rule list.
+func (p *Program) FinalTarget() (string, bool) {
+	if p.final == nil {
+		return "", false
+	}
+	return p.final.Target, true
+}
+
 // Stats summarises the program.
 type Stats struct {
 	Total    int

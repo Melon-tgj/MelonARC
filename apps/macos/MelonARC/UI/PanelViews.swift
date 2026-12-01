@@ -163,6 +163,7 @@ struct PanelStatus: View {
 
 struct PoliciesView: View {
     @ObservedObject var model: PoliciesModel
+    @ObservedObject var overview: OverviewModel
     @Binding var selection: String?
     @Binding var path: NavigationPath
 
@@ -187,16 +188,63 @@ struct PoliciesView: View {
                 retry: { model.refresh(force: true) },
                 content: {
                     PanelList(short: shortList) {
+                        if let summary = overview.configuration?.routingSummary, let target = defaultTargetLabel(summary) {
+                            Section {
+                                Text(target)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .modifier(PanelRowInsets())
+                            } header: {
+                                Text(Localization.text("overview.field.default_target"))
+                                    .modifier(PanelRowInsets())
+                            }
+                        } else if overview.configuration != nil {
+                            Section {
+                                HStack(spacing: LayoutMetrics.actionGap) {
+                                    Text(Localization.text("overview.default_target.unknown"))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Button(Localization.text("overview.default_target.view_rules")) { selection = PanelRegistry.rules.id }
+                                        .buttonStyle(.link)
+                                    Button(Localization.text("overview.default_target.view_connections")) { selection = PanelRegistry.connections.id }
+                                        .buttonStyle(.link)
+                                }
+                                .modifier(PanelRowInsets())
+                            } header: {
+                                Text(Localization.text("overview.field.default_target"))
+                                    .modifier(PanelRowInsets())
+                            }
+                        }
                         ForEach(model.policies) { group in
                             Section {
                                 ForEach(group.members) { member in
+                                    let state = member.probeState
                                     HStack(spacing: LayoutMetrics.actionGap) {
-                                        Image(systemName: member.healthy ? "checkmark.circle" : "xmark.circle")
-                                            .foregroundStyle(member.healthy ? .green : .red)
+                                        Image(systemName: policySymbol(for: state))
+                                            .foregroundStyle(policyColor(for: state))
+                                            .accessibilityLabel(Text(policyAccessibility(for: member)))
                                         Text(member.name)
                                         Spacer()
+                                        if state != .unchecked {
+                                            if member.hasLatency {
+                                                Text(Formatting.latency(member.latencyMs))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            if let checkedAt = member.checkedAt, !checkedAt.isEmpty {
+                                                Text(Localization.format("policies.checked_at", checkedAt))
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                        } else {
+                                            Text(Localization.text("policies.unchecked"))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                         if member.name == group.active {
                                             Text(Localization.text("policies.active"))
+                                                .font(.caption)
                                                 .foregroundStyle(.secondary)
                                         } else {
                                             Button(Localization.text("policies.use")) {
@@ -210,6 +258,8 @@ struct PoliciesView: View {
                                             }
                                         }
                                     }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel(Text(member.accessibilityLabel))
                                     .modifier(PanelRowInsets())
                                 }
                             } header: {
@@ -220,13 +270,15 @@ struct PoliciesView: View {
                                         Text(group.type)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                        if isDefaultTarget(group.name) {
+                                            Text(Localization.text("policies.default_target"))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                         Spacer()
-                                        Text(Localization.format(
-                                            "policies.health",
-                                            String(group.healthyMembers),
-                                            String(group.members.count)
-                                        ))
-                                        .foregroundStyle(group.allUnhealthy ? .red : .secondary)
+                                        Text(policyGroupSummary(group))
+                                            .foregroundStyle(group.failedMembers > 0 ? .orange : .secondary)
+                                            .accessibilityLabel(Text(policyGroupSummary(group)))
                                     }
                                 }
                                 .modifier(PanelRowInsets())
@@ -247,6 +299,56 @@ struct PoliciesView: View {
         }
         .navigationTitle(Text("panel.policies.title"))
     }
+
+    private func defaultTargetLabel(_ summary: RoutingSummaryView) -> String? {
+        guard summary.hasFinal, let target = summary.defaultTarget, !target.isEmpty else {
+            return Localization.text("overview.default_target.unset")
+        }
+        if target.caseInsensitiveCompare("DIRECT") == .orderedSame {
+            return Localization.text("overview.default_target.direct")
+        }
+        if model.policies.contains(where: { $0.name.caseInsensitiveCompare(target) == .orderedSame }) {
+            return Localization.format("overview.default_target.group", target)
+        }
+        return Localization.format("overview.default_target.group_unknown", target)
+    }
+
+    private func isDefaultTarget(_ groupName: String) -> Bool {
+        guard let target = overview.configuration?.routingSummary?.defaultTarget else { return false }
+        return target.caseInsensitiveCompare(groupName) == .orderedSame
+    }
+}
+
+private func policySymbol(for state: PolicyView.Member.ProbeState) -> String {
+    switch state {
+    case .unchecked: return "questionmark.circle"
+    case .available: return "checkmark.circle"
+    case .failed: return "xmark.circle"
+    }
+}
+
+private func policyColor(for state: PolicyView.Member.ProbeState) -> Color {
+    switch state {
+    case .unchecked: return .secondary
+    case .available: return .green
+    case .failed: return .red
+    }
+}
+
+private func policyAccessibility(for member: PolicyView.Member) -> String {
+    member.accessibilityLabel
+}
+
+private func policyGroupSummary(_ group: PolicyView) -> String {
+    var parts: [String] = []
+    parts.append(Localization.format("policies.summary.available", String(group.availableMembers)))
+    if group.uncheckedMembers > 0 {
+        parts.append(Localization.format("policies.summary.unchecked", String(group.uncheckedMembers)))
+    }
+    if group.failedMembers > 0 {
+        parts.append(Localization.format("policies.summary.failed", String(group.failedMembers)))
+    }
+    return parts.joined(separator: " · ")
 }
 
 struct SubscriptionsView: View {

@@ -87,6 +87,30 @@ struct SystemProxyStateView: Decodable, Equatable {
     }
 }
 
+/// The default routing target read from the compiled program.
+///
+/// A missing view means the core did not report it; a view with `hasFinal == false`
+/// means the core confirmed there is no FINAL rule.
+struct RoutingSummaryView: Decodable, Equatable {
+    let hasFinal: Bool
+    let defaultTarget: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case hasFinal, defaultTarget
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hasFinal = try container.decodeIfPresent(Bool.self, forKey: .hasFinal) ?? false
+        defaultTarget = try container.decodeIfPresent(String.self, forKey: .defaultTarget)
+    }
+
+    init(hasFinal: Bool, defaultTarget: String? = nil) {
+        self.hasFinal = hasFinal
+        self.defaultTarget = defaultTarget
+    }
+}
+
 /// The part of `GET /v1/config` the shell reports and writes.
 struct ConfigurationView: Decodable, Equatable {
     let path: String?
@@ -94,11 +118,12 @@ struct ConfigurationView: Decodable, Equatable {
     let httpListen: String?
     let socks5Listen: String?
     let systemProxy: Bool
-    let systemProxyState: SystemProxyStateView
+    let systemProxyState: SystemProxyStateView?
     let pendingRestart: [String]
+    let routingSummary: RoutingSummaryView?
 
     private enum CodingKeys: String, CodingKey {
-        case path, logLevel, httpListen, socks5Listen, systemProxy, systemProxyState, pendingRestart
+        case path, logLevel, httpListen, socks5Listen, systemProxy, systemProxyState, pendingRestart, routingSummary
     }
 
     init(from decoder: Decoder) throws {
@@ -108,15 +133,41 @@ struct ConfigurationView: Decodable, Equatable {
         httpListen = try container.decodeIfPresent(String.self, forKey: .httpListen)
         socks5Listen = try container.decodeIfPresent(String.self, forKey: .socks5Listen)
         systemProxy = try container.decodeIfPresent(Bool.self, forKey: .systemProxy) ?? false
-        systemProxyState = (try container.decodeIfPresent(SystemProxyStateView.self, forKey: .systemProxyState))
-            ?? SystemProxyStateView(state: .off)
+        systemProxyState = try container.decodeIfPresent(SystemProxyStateView.self, forKey: .systemProxyState)
         pendingRestart = try container.decodeIfPresent([String].self, forKey: .pendingRestart) ?? []
+        routingSummary = try container.decodeIfPresent(RoutingSummaryView.self, forKey: .routingSummary)
+    }
+
+    init(
+        path: String? = nil,
+        logLevel: String = "",
+        httpListen: String? = nil,
+        socks5Listen: String? = nil,
+        systemProxy: Bool = false,
+        systemProxyState: SystemProxyStateView? = SystemProxyStateView(state: .off),
+        pendingRestart: [String] = [],
+        routingSummary: RoutingSummaryView? = nil
+    ) {
+        self.path = path
+        self.logLevel = logLevel
+        self.httpListen = httpListen
+        self.socks5Listen = socks5Listen
+        self.systemProxy = systemProxy
+        self.systemProxyState = systemProxyState
+        self.pendingRestart = pendingRestart
+        self.routingSummary = routingSummary
     }
 }
 
 /// One policy group, as `GET /v1/policies` reports it.
 struct PolicyView: Decodable, Equatable, Identifiable {
     struct Member: Decodable, Equatable, Identifiable {
+        enum ProbeState: Equatable {
+            case unchecked
+            case available
+            case failed
+        }
+
         let name: String
         let healthy: Bool
         let checked: Bool
@@ -126,6 +177,25 @@ struct PolicyView: Decodable, Equatable, Identifiable {
         let error: String?
 
         var id: String { name }
+
+        var probeState: ProbeState {
+            if !checked { return .unchecked }
+            return healthy ? .available : .failed
+        }
+
+        var hasLatency: Bool { checked && latencyMs >= 0 }
+
+        var accessibilityLabel: String {
+            switch probeState {
+            case .unchecked:
+                return Localization.format("policies.member.unchecked_a11y", name)
+            case .available:
+                return Localization.format("policies.member.available_a11y", name, Formatting.latency(latencyMs))
+            case .failed:
+                let detail = error ?? Localization.text("policies.member.failed_detail")
+                return Localization.format("policies.member.failed_a11y", name, detail)
+            }
+        }
     }
 
     let name: String
@@ -137,6 +207,11 @@ struct PolicyView: Decodable, Equatable, Identifiable {
     let members: [Member]
 
     var id: String { name }
+
+    var checkedMembers: Int { members.filter(\.checked).count }
+    var uncheckedMembers: Int { members.count - checkedMembers }
+    var availableMembers: Int { members.filter { $0.probeState == .available }.count }
+    var failedMembers: Int { members.filter { $0.probeState == .failed }.count }
 }
 
 /// One page of `GET /v1/rules`.

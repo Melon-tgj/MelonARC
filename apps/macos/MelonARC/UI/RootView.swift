@@ -83,9 +83,9 @@ struct RootView: View {
         } else {
             switch selection {
             case PanelRegistry.overview.id:
-                OverviewView(model: environment.overview, environment: environment)
+                OverviewView(model: environment.overview, environment: environment, selection: $selection)
             case PanelRegistry.policies.id:
-                PoliciesView(model: environment.policies, selection: $selection, path: $path)
+                PoliciesView(model: environment.policies, overview: environment.overview, selection: $selection, path: $path)
             case PanelRegistry.subscriptions.id:
                 SubscriptionsView(model: environment.subscriptions, path: $path)
             case PanelRegistry.rules.id:

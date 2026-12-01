@@ -356,3 +356,17 @@ func readFileMap(files map[string]string) func(string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s", errNotExist, path)
 	}
 }
+
+func TestFinalTarget(t *testing.T) {
+	p := compileLines(t, []string{"DOMAIN,example.com,Proxy", "FINAL,DIRECT"}, Options{})
+	target, ok := p.FinalTarget()
+	if !ok || target != "DIRECT" {
+		t.Fatalf("FinalTarget = (%q,%v), want (DIRECT,true)", target, ok)
+	}
+
+	noFinal := compileLines(t, []string{"DOMAIN,example.com,Proxy"}, Options{})
+	target, ok = noFinal.FinalTarget()
+	if ok || target != "" {
+		t.Fatalf("FinalTarget without FINAL = (%q,%v), want (\"\",false)", target, ok)
+	}
+}

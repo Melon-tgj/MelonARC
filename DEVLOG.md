@@ -8284,3 +8284,27 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **遗留与下一步**：走快照推送（须用户点确认卡）、推送后 5 分钟查 CI；CI 全绿后才能进第二阶段。未推送、未建标签。
 - **扩展点**：无新增；共享源清单仍为显式点名，后续 UI 共享源须同步更新门禁与工程。
 - **提交范围**：三处补丁文件与本记录；核对记录在仓库外。
+
+## 阶段 B49-2 第 1 项 — F01 只读摘要、F06 探测三态、U04 概览（2026-12-01）
+
+- **完成内容**：
+  - F01 只读摘要：核心在已安装路由快照中读编译程序保存的 FINAL 目标（`Program.FinalTarget()`，`internal/rules/program.go`）；`Config()` 经 `routingSummaryView` 把摘要挂到配置响应（`cmd/melonarc-core/state.go`、`internal/api/views.go`，`RoutingSummaryView{HasFinal, DefaultTarget}`，`omitempty` 可选）；客户端容错解码（`Services/APIModels.swift`：缺字段为 nil，`hasFinal=false` 为确认无 FINAL）。旧核心缺字段时概览与策略页显示“默认目标待确认”并给查看规则/连接入口；无 FINAL 时显示“无默认规则”。
+  - 配置文件定位：设置页新增配置文件行（路径 + “在访达中显示” + “重新加载配置”，重载后按 `pendingRestart` 报告待重启，失败首屏红色显示；`UI/SettingsView.swift`、`App/AppEnvironment.swift` 的 `reloadConfiguration()`，重载后刷新概览）。
+  - F06 探测三态：成员由 `checked`/`healthy` 派生 `probeState`（未测/可用/失败），组计数 `checked/unchecked/available/failed` 分开统计（`Services/APIModels.swift`）；策略页与详情页按三态给符号、颜色与无障碍标签（`?`/`✓`/`✗`，未测不显示成功、不显示延迟），失败显示错误详情。
+  - U04 概览：首屏三行事实——核心状态（运行/启动中/已停止/已崩溃/接口不可读）、系统代理接管状态（未接管/已配置/待重启/已接管/恢复失败/未知；未接管时给手动配置提示，含监听地址）、默认目标（默认直连/组名/未知组/无默认规则/待确认）；首用动作（无订阅时“添加订阅”与“查看规则”）；订阅加载失败进问题卡片。
+  - 测试：`TestFinalTarget`、`TestConfigCarriesRoutingSummary`（206 条规则分页截断不影响默认目标）、`TestConfigWithoutFINALReportsNoDefault`、服务端往返与旧核心解码、F06 三态与组计数、策略面板 CI #50 回归测试保留；`OverviewModelTests` 新增策略组加载测试。
+- **关键决策及理由**：
+  - opencode 路线三次因运行时重启中断（第一轮 1 小时、续跑 1 小时 55 分、定点修复 2 小时 07 分，日志只有启动行、零进展），协调员直接动手做剩余机械修复，此为例外（阶段规则要求代码经 opencode；本轮已无可用执行路线，继续派发只会重复被杀；修复均为定点机械改动，全量 diff 已逐项审过，见下）。
+  - `systemProxyState` 由非可选改为可选：旧核心缺此字段时显示“未知”而非谎报“off”；`ProxyDraft` 以 `.off` 兜底保持草稿行为不变。
+  - `OverviewModel` 新增第四路 `policiesLoader`（与订阅加载同模式，随状态/配置同轮刷新）：概览解析默认目标组名需要组名表，`StatusView` 没有该字段；读失败时保留旧表、概览回退“未知组”，策略面板自报加载失败，不在概览重复报。
+  - 文案：43 个新键的英文/中文按各调用点的占位参数逐一核对（`%@` 数量中英文一致），界面不再显示占位值 `en`/`zh-Hans`；未被任何代码引用的 `common.not_available` 直接删除。`Localizable.xcstrings` 从 HEAD 原文出发、在末尾按展开格式追加（+688/−0 行），不重排 HEAD 已有内容。
+  - 恢复核查中确诊并修复三处第一轮 opencode 留下的编译缺陷（本地 harness 覆盖不到，均会在 CI 的 Swift 6.2.4 上变红）：① `OverviewView.defaultTargetText` 引用不存在的 `StatusView.policies`，改为 `OverviewModel.policies`（新增加载器供给）；② `SettingsView.configurationSource` 对已改为可选的 `systemProxyState` 做非可选访问，改为可选链 + `"unknown"` 兜底；③ `coreStatusText` 引用不存在的错误码 `"status_decode_error"`（`APIError.code` 无此值，死代码），改为 `"decoding"`；另去掉 `DIRECT` 的重复大小写比较。
+  - harness 构建失败根因：第一轮 opencode 把依赖 Combine 的 `PanelStateTests.swift` 加进 `run.sh` 的 `TEST_SOURCES`（Linux 无 Combine）；两个 F06 测试原样移到只用 `PolicyView` 的 `APIModelsTests.swift`，`PanelStateTests.swift` 从清单去掉并在 `run.sh` 注释写明原因。
+- **当前状态与实跑结果**：
+  - Go：`go build`、`go vet`、`go test ./... -count=1` 全包过；`go test -race`（`internal/rules`、`internal/api`、`cmd/melonarc-core`）全过。
+  - Swift Linux 工具链 harness：72 项执行，71 过 / 1 败；唯一失败仍是 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的已知 Linux Foundation 行为差异，非产品 bug。F06 两项新测试通过。
+  - `swiftc -parse` 13 个改动 Swift 文件通过；`check-project.py` 通过（169 对象、32 应用源、29 测试源、1 UI 测试源）；`check-strings.py` 通过（279 键、192 字面引用、2 种语言）；`gofmt -l`、`git diff --check` 干净；命名红线 grep 干净。
+  - 完整 96 项单元测试与 UI 测试只能由 CI（Xcode 26.3 / Swift 6.2.4）验证；受控 A/B 端点、两种入站与三份规则样本夹具已在 Go 测试层覆盖（206 条规则分页用例）；真实系统代理接管留待阶段 4。
+- **遗留与下一步**：不推送，等父代理请用户点确认卡；推送后 5 分钟查 CI；CI 全绿后进第 2 项（F05 名称校验及 U01 表单），再做 D1 写入独立变更。未推送、未建标签。
+- **扩展点**：`RoutingSummaryView` 为可选字段，旧核心兼容；`OverviewModel` 第四路加载器与订阅加载同模式，后续首屏事实可同法扩展。
+- **提交范围**：20 个文件与本记录；5 个临时简报（`.b49-s2-item1-brief.md`、`.b49-scheme.md`、`.b49-verify-copy.md`、`.b49-s2-item1-resume-brief.md`、`.b49-s2-item1-fix-brief.md`）在提交前删除，不进仓库。

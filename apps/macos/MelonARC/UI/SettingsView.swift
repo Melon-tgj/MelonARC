@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -16,6 +17,9 @@ struct SettingsView: View {
     @State private var notice: String?
     @State private var failure: APIError?
     @State private var busy = false
+    @State private var reloadNotice: String?
+    @State private var reloadFailure: String?
+    @State private var reloadBusy = false
 
     var body: some View {
         ScrollView {
@@ -193,6 +197,32 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if let configuration = environment.overview.configuration, let path = configuration.path, !path.isEmpty {
+                    InfoRow(titleKey: "settings.config_file.title", value: path, labelWidth: 120)
+                    HStack(spacing: LayoutMetrics.actionGap) {
+                        Button(Localization.text("settings.action.reveal_config")) {
+                            revealConfiguration(path)
+                        }
+                        Button(action: reloadConfiguration) {
+                            if reloadBusy {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(Localization.text("settings.action.reload_config"))
+                            }
+                        }
+                        .disabled(reloadBusy || environment.apiClient == nil)
+                    }
+                    if let reloadNotice {
+                        Text(reloadNotice)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let reloadFailure {
+                        Text(reloadFailure)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
                 if let failure = environment.overview.configurationFailure {
                     Text(Localization.format("settings.error", Localization.text("error.\(failure.code)")))
                         .foregroundStyle(.red)
@@ -245,7 +275,7 @@ struct SettingsView: View {
 
     private func configurationSource(_ configuration: ConfigurationView?) -> String {
         guard let configuration else { return "" }
-        return "\(configuration.path ?? "")|\(configuration.systemProxyState.state.rawValue)"
+        return "\(configuration.path ?? "")|\(configuration.systemProxyState?.state.rawValue ?? "unknown")"
     }
 
     private func adopt(_ configuration: ConfigurationView?) {
@@ -284,6 +314,50 @@ struct SettingsView: View {
                     draft.failApply()
                     failure = .unreachable(error.localizedDescription)
                     busy = false
+                }
+            }
+        }
+    }
+
+    private func revealConfiguration(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: path) else {
+            reloadFailure = Localization.text("settings.reveal.failed")
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func reloadConfiguration() {
+        reloadBusy = true
+        reloadNotice = nil
+        reloadFailure = nil
+        Task {
+            do {
+                let view = try await environment.reloadConfiguration()
+                await MainActor.run {
+                    reloadBusy = false
+                    if view.pendingRestart.isEmpty {
+                        reloadNotice = Localization.text("settings.reload.ok")
+                    } else {
+                        reloadNotice = Localization.format(
+                            "settings.reload.pending_restart",
+                            view.pendingRestart.joined(separator: ", ")
+                        )
+                    }
+                }
+            } catch let error as APIError {
+                await MainActor.run {
+                    reloadBusy = false
+                    reloadFailure = Localization.format(
+                        "settings.reload.failed",
+                        Localization.text("error.\(error.code)")
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    reloadBusy = false
+                    reloadFailure = Localization.format("settings.reload.failed", error.localizedDescription)
                 }
             }
         }
