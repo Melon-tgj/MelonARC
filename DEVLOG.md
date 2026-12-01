@@ -8308,3 +8308,12 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **遗留与下一步**：不推送，等父代理请用户点确认卡；推送后 5 分钟查 CI；CI 全绿后进第 2 项（F05 名称校验及 U01 表单），再做 D1 写入独立变更。未推送、未建标签。
 - **扩展点**：`RoutingSummaryView` 为可选字段，旧核心兼容；`OverviewModel` 第四路加载器与订阅加载同模式，后续首屏事实可同法扩展。
 - **提交范围**：20 个文件与本记录；5 个临时简报（`.b49-s2-item1-brief.md`、`.b49-scheme.md`、`.b49-verify-copy.md`、`.b49-s2-item1-resume-brief.md`、`.b49-s2-item1-fix-brief.md`）在提交前删除，不进仓库。
+
+## CI #52 修复 — 策略成员无障碍标签移出模型层（2026-12-01）
+
+- **背景**：第二阶段第 1 项（51100c0）推送后 CI #52 变红：两个 macOS job 同报 `APIModels.swift:191:24: error: cannot find 'Localization' in scope`（193、195、196 行同类错误），退出码 65，未产出 DMG。按用户 tripwire（修复轮次仍失败就交给 GPT），停手并备 GPT 简报；GPT 答复选方案 B。
+- **根因（已核实）**：51100c0 在 `Services/APIModels.swift` 的 `PolicyView.Member.accessibilityLabel` 中调用 `Localization.format` / `Localization.text`；测试目标编译 `APIModels.swift` 但不编译 `UI/Localization.swift`（pbxproj 应用目标 Sources 含两者，测试目标 Sources 只含前者；门禁 `check-project.py` 的测试目标共享源允许列表也不含该文件）。
+- **修复（GPT 方案 B，原样应用）**：从 `APIModels.swift` 移出 `accessibilityLabel` 计算属性；在 `UI/PanelViews.swift` 以 `extension PolicyView.Member` 实现同名属性；调用点 `policyAccessibility(for:)` 改为直接读 `member.accessibilityLabel`，删除该私有转发函数。另三处已直接读该属性的调用点（`PanelViews.swift:262`、`PanelDetailView.swift:87`、`:114`）均在应用目标内，不受影响；测试文件均不引用该属性。
+- **验证**：`swiftc -swift-version 5 -typecheck APIModels.swift Formatting.swift` 在修复前复现 4 条同 CI 的错误，修复后返回 0；Go `build`/`vet`/`test ./...` 全过；harness 72 项执行、71 过 / 1 败（唯一失败仍是已知 Linux Foundation 差异 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`）；`check-project.py` 通过（169 对象、32 应用源、29 测试源、1 UI 测试源）；`check-strings.py` 通过（279 键、192 字面引用、2 种语言）；`gofmt -l`、`git diff --check` 干净；命名红线 grep 干净。完整 96+ 项单元测试与 UI 测试只能由 CI 验证；GPT 自报的 101 项全过与本机 UI 测试情况未独立复核。
+- **遗留与下一步**：不推送，等用户点确认卡；推送后 5 分钟查 CI；CI 全绿后进第 2 项（F05 名称校验及 U01 表单）。未推送、未建标签。
+- **提交范围**：`APIModels.swift`、`PanelViews.swift` 与本记录；核对记录在仓库外。

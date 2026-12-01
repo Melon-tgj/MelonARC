@@ -223,7 +223,7 @@ struct PoliciesView: View {
                                     HStack(spacing: LayoutMetrics.actionGap) {
                                         Image(systemName: policySymbol(for: state))
                                             .foregroundStyle(policyColor(for: state))
-                                            .accessibilityLabel(Text(policyAccessibility(for: member)))
+                                            .accessibilityLabel(Text(member.accessibilityLabel))
                                         Text(member.name)
                                         Spacer()
                                         if state != .unchecked {
@@ -335,8 +335,18 @@ private func policyColor(for state: PolicyView.Member.ProbeState) -> Color {
     }
 }
 
-private func policyAccessibility(for member: PolicyView.Member) -> String {
-    member.accessibilityLabel
+extension PolicyView.Member {
+    var accessibilityLabel: String {
+        switch probeState {
+        case .unchecked:
+            return Localization.format("policies.member.unchecked_a11y", name)
+        case .available:
+            return Localization.format("policies.member.available_a11y", name, Formatting.latency(latencyMs))
+        case .failed:
+            let detail = error ?? Localization.text("policies.member.failed_detail")
+            return Localization.format("policies.member.failed_a11y", name, detail)
+        }
+    }
 }
 
 private func policyGroupSummary(_ group: PolicyView) -> String {

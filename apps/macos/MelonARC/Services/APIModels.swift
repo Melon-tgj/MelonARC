@@ -184,18 +184,6 @@ struct PolicyView: Decodable, Equatable, Identifiable {
         }
 
         var hasLatency: Bool { checked && latencyMs >= 0 }
-
-        var accessibilityLabel: String {
-            switch probeState {
-            case .unchecked:
-                return Localization.format("policies.member.unchecked_a11y", name)
-            case .available:
-                return Localization.format("policies.member.available_a11y", name, Formatting.latency(latencyMs))
-            case .failed:
-                let detail = error ?? Localization.text("policies.member.failed_detail")
-                return Localization.format("policies.member.failed_a11y", name, detail)
-            }
-        }
     }
 
     let name: String
