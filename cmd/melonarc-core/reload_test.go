@@ -127,6 +127,8 @@ func assembleCore(t *testing.T, cfgPath string) *testCore {
 	}
 	state.reload = reload.reload
 	state.createSubscription = reload.createSubscription
+	state.previewDefaultRoute = reload.previewDefaultRoute
+	state.applyDefaultRoute = reload.applyDefaultRoute
 	startGroups(ctx, registry, testLogger())
 
 	srv, err := api.New(api.Options{Addr: "127.0.0.1:0", Provider: state, Version: "test", Logger: testLogger()})

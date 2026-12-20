@@ -8374,3 +8374,27 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **验证**：`swiftc -parse` 改动文件通过（UI 测试文件无 Xcode 模块，只能 parse，不能替代 Xcode 编译；新代码只用 Swift 6.2.4 已有语法）；Go `build`/`vet`/`test ./...` 全包过（17 个包 ok），`test -race`（config/api/cmd）全过；harness 76 项执行、75 过 / 1 败（唯一失败仍是已知 Linux Foundation 差异 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`）；`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（293 键、202 字面引用、2 种语言）；`gofmt -l`、`git diff --check` 干净；命名红线 grep 干净（命中仅 DEVLOG 历史行文本）。完整 105 项单元测试与 UI 测试只能由 CI 验证；递增箭头第二点击与诊断 helper 的实际行为只能由 CI 验证。
 - **遗留与下一步**：不推送，等用户点确认卡；推送后 5 分钟查 CI #57；验收标准按 GPT 文档：两 macOS job 实际执行、几何走完 360→365→370 + Escape、两条焦点测试 passed、105 项单测、UI 5 通过 2 跳过 0 失败（本次未加键盘用例，总数仍为 7 项）、DMG + .sha256 + candidate.json 产出；glass 须实际取得 runner 并执行，若再次零步骤取消只重跑基础设施失败作业。CI 全绿后第 2 项关闭，做 D1 写入独立变更；U01 键盘项另行定夺。未推送、未建标签。
 - **提交范围**：`PanelNavigationUITests.swift` 与本记录；核对记录在仓库外。
+
+## 阶段 D1 — 默认路由写入（Go 核心 + Swift 客户端，2026-12-20）
+
+- **基线**：本地 HEAD `ae5a152`（CI #57 全绿）。只做 D1，未碰 F07–F10、U02–U07、`.github/workflows/ci.yml`、键盘用例；D2 的中文显示名、D3 的被引用删除保护本阶段不涉及，D4 沿用 ad-hoc 技术预览未改。两份简报 `.d1-brief.md` / `.d1-brief2.md` 在提交前删除。
+- **完成内容**：
+  - Go 核心（上一轮已完成，本轮未重做、未改动）：`internal/config/edit.go` 新增末条 FINAL 的预览与编辑——从同一份源文件字节生成版本标识、保留注释空行与前置规则、要求唯一末条 FINAL；`internal/api` 新增 `POST /v1/default-route/preview` 与 `POST /v1/default-route/apply`、请求/响应视图与审计动作；`cmd/melonarc-core` 把两步接到 reloader 的同一编译/提交/回退路径，提交时复验文件版本与旧目标，冲突返回可识别的 409，失败仅在文件仍属本次写入时回退并报告回退失败，最后回读 `routing_summary`；重复提交同一目标返回已生效。新增 Go 测试覆盖配置编辑、端点鉴权/方法/入参、错误码映射与提交层。
+  - Swift 客户端：`APIEndpoint` 新增两个路径；`APIClient` 新增 `previewDefaultRoute(_:)`（默认 5 秒）与 `applyDefaultRoute(_:)`（35 秒，覆盖核心 30 秒 `reloadTimeout`），沿用既有 `send` 分层、Bearer 令牌与拒绝重定向；`APIModels` 新增请求/响应模型，字段全部容错解码（缺字段不崩，`version` 缺省为空使提交按钮不可用），`routing_summary` 为可选回读。
+  - 界面：`PoliciesView` 每个非默认策略组标题行新增「用于默认流量」按钮（稳定标识 `policies.default_route.button`）；点击后先由核心按已读文件生成预览，再弹确认单显示当前末条 → 新末条与 FINAL 之前的规则数，确认/取消各有稳定标识；只有用户确认才 POST apply。成功后 `PoliciesModel` 强制重载策略页，`PoliciesView` 触发概览刷新。冲突 `config_changed` 额外提示「重新加载配置并再次预览」；其它错误走 `Localization.errorText` 中英文可读文案并附脱敏诊断 detail。
+  - 文案：新增 10 个错误码 `error.<code>` 与 8 个界面键，中英文一并进 `Localizable.xcstrings`；`check-strings.py` 的运行时错误码家族同步扩充。
+  - 测试：`APIModelsTests` 新增 6 项（错误码稳定、预览/提交解码、旧核心缺字段容错、请求字段名）；`LocalizationTests` 扩充 catalog 必查键与占位一致性清单；`PanelNavigationUITests` 新增预览弹窗用例（只按取消，不写配置）。
+- **关键决策及理由**：
+  - 预览与提交分离：确认单只展示核心按同一份文件字节生成的版本与当前末条；提交携带版本与旧目标双重校验，磁盘出现未加载编辑或末条无法唯一定位时不猜写。
+  - Swift 侧不新增文件，全部落在已被工程与门禁登记的文件里：不改 `project.pbxproj` 与 `check-project.py` 的共享源清单，也避开 CI #52「测试目标引用 UI 层符号」的红线。
+  - 模型字段全部 `decodeIfPresent`：旧核心响应仍可展示；`version` 缺失即空串并禁用确认按钮，不会把缺字段当成可写版本。
+  - 写入前先看差异、看完再确认，避免订阅导入与成员选择那种「顺手改默认路由」；预览失败只进 `PanelStatus`，不让用户对着过期配置确认写入。
+  - 苹果官方文档参考（按官方 API 行为实现，未引入第三方替代）：`View.sheet(item:onDismiss:content:)`、`EnvironmentValues.dismiss`、`View.accessibilityIdentifier(_:)`、`JSONDecoder.KeyDecodingStrategy.convertFromSnakeCase`，见 developer.apple.com/documentation/swiftui 与 /documentation/foundation 对应章节。本机无 Xcode，SwiftUI/AppKit/XCUITest 只做 `swiftc -parse`，不声称本地编译或跑过 UI。
+- **当前状态与实跑结果**：
+  - Go：`~/sdks/go/bin/go build ./...`、`go vet ./...`、`go test ./... -count=1` 全包通过（17 个包 ok、4 个无测试包）；`gofmt -l .` 无输出。
+  - Swift：`swiftc -swift-version 5 -parse` 覆盖 7 个改动文件全部通过；按 CI #52 教训对测试目标真实编译集的子集（两个改动测试文件 + `Services/APIModels.swift`、`APIClient.swift`、`APIAddress.swift`、`ProxyDraft.swift`、`ShellPaths.swift`、`ShellSettings.swift`、`UI/Formatting.swift`）做 `-swift-version 5 -typecheck` 返回 0。 Linux 工具链副本只做机械适配（条件导入 `FoundationNetworking`、`waitsForConnectivity` 加 `#if !os(Linux)`），未改仓库源；新增测试只引用测试目标已编译的 Services 符号，不引用 `Localization`/SwiftUI。
+  - 门禁：`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（311 键、210 字面引用、2 语言）；`Localizable.xcstrings` JSON 解析通过；`git diff --check` 干净。
+  - 按 brief2 要求未读取仓库外 harness（`~/workspace/projects/melonarc-linux-tests/run.sh`），由协调员另行运行；本机没有 Xcode，完整单元测试与 UI 测试只能由推送后的 macOS CI 验证。
+- **遗留与下一步**：确认单按钮在 List 头部的命中性、回读后的默认目标徽标刷新、冲突与回退失败文案只能由 macOS CI / 独立 VM 验；未改 `ci.yml`、未推送、未建标签、未发布。下一步等快照推送后查 CI；全绿后按方案继续 U02–U07 / F07–F10 或用户指定项。
+- **扩展点**：两个路径只加 `APIEndpoint` case 与 `APIClient` 方法，传输/鉴权/错误映射不动；预览/提交请求响应类型是独立值类型，后续其它「写入前先看差异」动作可复用同一分层；错误码继续走 `Localization.errorText` + `check-strings.py` 运行时家族 + catalog 一处登记；面板数量与协议清单未写死。
+- **提交范围**：本阶段 Swift、文案、门禁脚本与本文档，连同上一轮已在工作树中的 Go 核心改动一并本地提交；`.d1-brief.md`、`.d1-brief2.md` 提交前删除，不进仓库；临时 typecheck 副本在 `/tmp/opencode/`，不提交。

@@ -2,12 +2,16 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/melon-tgj/melonarc/internal/rules"
 )
 
 // GeneralPatch is the set of [General] values the local API may change.
@@ -322,6 +326,292 @@ func plainLines(lines []sourceLine) []string {
 		out[i] = line.text
 	}
 	return out
+}
+
+// FinalTargetPatch names the FINAL target a write wants in force.
+type FinalTargetPatch struct {
+	Target string
+}
+
+// FinalTargetPreview describes the one FINAL line a write may edit.
+type FinalTargetPreview struct {
+	Version        string
+	CurrentTarget  string
+	FrontRuleCount int
+	HasFinal       bool
+	FinalIsLast    bool
+	FinalLine      int
+	FinalRuleCount int
+}
+
+// ConfigVersion identifies one exact configuration file content.
+func ConfigVersion(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// NormalizeFinalTarget validates and canonicalizes one FINAL target. Built-in
+// actions get their canonical spelling; named targets keep their configured
+// case so a client can round-trip the stable identifier it read from the API.
+func NormalizeFinalTarget(target string) (string, error) {
+	return normalizeFinalTarget(target)
+}
+
+func normalizeFinalTarget(target string) (string, error) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", errors.New("target is required")
+	}
+	rule, err := rules.ParseRule("FINAL," + target)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case strings.EqualFold(rule.Target, TargetDirect):
+		rule.Target = TargetDirect
+	case strings.EqualFold(rule.Target, TargetReject):
+		rule.Target = TargetReject
+	}
+	return rule.Target, nil
+}
+
+// PreviewFinalTarget reads the main configuration text and reports the unique
+// FINAL line that a default-route write would edit. The version is derived from
+// the same bytes, so a later submit can prove it is editing that exact file.
+func PreviewFinalTarget(data []byte) (FinalTargetPreview, error) {
+	lines := splitLines(data)
+	preview := FinalTargetPreview{Version: ConfigVersion(data)}
+	ruleSection := -1
+	end := len(lines)
+	for i, line := range lines {
+		text := cleanLine(line.text)
+		if !strings.HasPrefix(text, "[") {
+			continue
+		}
+		name, err := parseSectionHeader(text)
+		if err != nil {
+			return FinalTargetPreview{}, fmt.Errorf("line %d: %w", line.number, err)
+		}
+		if !strings.EqualFold(name, sectionRule) {
+			continue
+		}
+		ruleSection = i
+		for j := i + 1; j < len(lines); j++ {
+			t := cleanLine(lines[j].text)
+			if !strings.HasPrefix(t, "[") {
+				continue
+			}
+			if _, err := parseSectionHeader(t); err != nil {
+				return FinalTargetPreview{}, fmt.Errorf("line %d: %w", lines[j].number, err)
+			}
+			end = j
+			break
+		}
+		break
+	}
+	if ruleSection < 0 {
+		return FinalTargetPreview{}, errors.New("the configuration has no [Rule] section")
+	}
+	lastRuleIndex := -1
+	for i := ruleSection + 1; i < end; i++ {
+		text := cleanLine(lines[i].text)
+		if text == "" {
+			continue
+		}
+		if _, isSet, err := parseRuleOrSet(text); err != nil {
+			return FinalTargetPreview{}, fmt.Errorf("line %d: %w", lines[i].number, err)
+		} else if isSet {
+			continue
+		}
+		lastRuleIndex = i
+		rule, err := rules.ParseRule(text)
+		if err != nil {
+			return FinalTargetPreview{}, fmt.Errorf("line %d: %w", lines[i].number, err)
+		}
+		if rule.Kind == rules.KindFinal {
+			preview.FinalRuleCount++
+			preview.HasFinal = true
+			normalized, nerr := normalizeFinalTarget(rule.Target)
+			if nerr != nil {
+				preview.CurrentTarget = strings.TrimSpace(rule.Target)
+			} else {
+				preview.CurrentTarget = normalized
+			}
+			preview.FinalLine = lines[i].number
+		}
+	}
+	if !preview.HasFinal {
+		return preview, nil
+	}
+	if preview.FinalRuleCount != 1 {
+		preview.FinalIsLast = false
+		return preview, nil
+	}
+	// The editable FINAL must also be the last rule line in [Rule].
+	for i := ruleSection + 1; i < end; i++ {
+		text := cleanLine(lines[i].text)
+		if text == "" {
+			continue
+		}
+		if _, isSet, err := parseRuleOrSet(text); err != nil {
+			return FinalTargetPreview{}, fmt.Errorf("line %d: %w", lines[i].number, err)
+		} else if isSet {
+			continue
+		}
+		if i == lastRuleIndex {
+			rule, err := rules.ParseRule(text)
+			if err != nil {
+				return FinalTargetPreview{}, fmt.Errorf("line %d: %w", lines[i].number, err)
+			}
+			preview.FinalIsLast = rule.Kind == rules.KindFinal
+		} else {
+			preview.FrontRuleCount++
+		}
+	}
+	return preview, nil
+}
+
+func parseRuleOrSet(text string) (rule *rules.Rule, isSet bool, err error) {
+	if strings.HasPrefix(strings.ToLower(text), ruleSetKeyword) {
+		return nil, true, nil
+	}
+	r, err := rules.ParseRule(text)
+	if err != nil {
+		return nil, false, err
+	}
+	return r, false, nil
+}
+
+// EditFinalTarget returns the config text with the unique trailing FINAL rule
+// retargeted. It preserves comments, empty lines and front rules. changed is
+// false when the FINAL target already matches.
+func EditFinalTarget(data []byte, patch FinalTargetPatch) ([]byte, bool, error) {
+	target, err := normalizeFinalTarget(patch.Target)
+	if err != nil {
+		return nil, false, err
+	}
+	preview, err := PreviewFinalTarget(data)
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case !preview.HasFinal:
+		return nil, false, errors.New("the configuration has no FINAL rule")
+	case preview.FinalRuleCount != 1:
+		return nil, false, errors.New("the configuration has more than one FINAL rule")
+	case !preview.FinalIsLast:
+		return nil, false, errors.New("the FINAL rule must be the last rule")
+	}
+	current, _ := normalizeFinalTarget(preview.CurrentTarget)
+	if current == target {
+		return data, false, nil
+	}
+
+	lines := splitLines(data)
+	ruleSection := -1
+	end := len(lines)
+	for i, line := range lines {
+		text := cleanLine(line.text)
+		if !strings.HasPrefix(text, "[") {
+			continue
+		}
+		name, err := parseSectionHeader(text)
+		if err != nil {
+			return nil, false, fmt.Errorf("line %d: %w", line.number, err)
+		}
+		if !strings.EqualFold(name, sectionRule) {
+			continue
+		}
+		ruleSection = i
+		for j := i + 1; j < len(lines); j++ {
+			t := cleanLine(lines[j].text)
+			if !strings.HasPrefix(t, "[") {
+				continue
+			}
+			if _, err := parseSectionHeader(t); err != nil {
+				return nil, false, fmt.Errorf("line %d: %w", lines[j].number, err)
+			}
+			end = j
+			break
+		}
+		break
+	}
+	if ruleSection < 0 {
+		return nil, false, errors.New("the configuration has no [Rule] section")
+	}
+
+	replaced := false
+	for i := ruleSection + 1; i < end; i++ {
+		text := cleanLine(lines[i].text)
+		if text == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(text), ruleSetKeyword) {
+			continue
+		}
+		rule, err := rules.ParseRule(text)
+		if err != nil {
+			return nil, false, fmt.Errorf("line %d: %w", lines[i].number, err)
+		}
+		if rule.Kind != rules.KindFinal {
+			continue
+		}
+		lines[i].text = replaceRuleTarget(lines[i].text, target)
+		replaced = true
+		break
+	}
+	if !replaced {
+		return nil, false, errors.New("the configuration has no FINAL rule")
+	}
+	updated := []byte(strings.Join(plainLines(lines), "\n"))
+	cfg, err := Parse(updated)
+	if err != nil {
+		return nil, false, fmt.Errorf("validate edited configuration: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, false, fmt.Errorf("validate edited configuration: %w", err)
+	}
+	return updated, true, nil
+}
+
+func replaceRuleTarget(raw, target string) string {
+	// Preserve any trailing comment while replacing the rule text.
+	cleaned := raw
+	inQuotes := false
+	commentAt := -1
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '"':
+			inQuotes = !inQuotes
+		case '#', ';':
+			if !inQuotes && (i == 0 || raw[i-1] == ' ' || raw[i-1] == '\t') {
+				commentAt = i
+				cleaned = raw[:i]
+				goto done
+			}
+		}
+	}
+done:
+	_ = cleaned
+	prefixLen := len(raw)
+	trimmedRight := strings.TrimRight(raw, " \t")
+	if commentAt >= 0 {
+		prefixLen = commentAt
+		trimmedRight = strings.TrimRight(raw[:commentAt], " \t")
+	} else {
+		prefixLen = len(trimmedRight)
+	}
+	// Keep leading indentation.
+	leading := trimmedRight[:len(trimmedRight)-len(strings.TrimLeft(trimmedRight, " \t"))]
+	newLine := leading + "FINAL," + target
+	if commentAt >= 0 {
+		comment := strings.TrimLeft(raw[commentAt:], " \t")
+		return newLine + " " + comment
+	}
+	if prefixLen < len(raw) {
+		return newLine + raw[prefixLen:]
+	}
+	return newLine
 }
 
 // atomicWrite replaces path through a new file in the same directory. The new

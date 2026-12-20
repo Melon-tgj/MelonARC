@@ -13,6 +13,8 @@ enum APIEndpoint: String, CaseIterable {
     case configReload = "/v1/config/reload"
     case policies = "/v1/policies"
     case policySelect = "/v1/policies/select"
+    case defaultRoutePreview = "/v1/default-route/preview"
+    case defaultRouteApply = "/v1/default-route/apply"
     case rules = "/v1/rules"
     case subscriptions = "/v1/subscriptions"
     case connections = "/v1/history/connections"
@@ -223,6 +225,14 @@ final class APIClient {
     func selectPolicy(group: String, member: String) async throws -> SelectView {
         struct Body: Encodable { let group: String; let member: String }
         return try await send(.post, APIEndpoint.policySelect.rawValue, body: AnyEncodable(Body(group: group, member: member)))
+    }
+
+    func previewDefaultRoute(_ request: DefaultRoutePreviewRequest) async throws -> DefaultRoutePreviewView {
+        try await send(.post, APIEndpoint.defaultRoutePreview.rawValue, body: AnyEncodable(request))
+    }
+
+    func applyDefaultRoute(_ request: DefaultRouteApplyRequest) async throws -> DefaultRouteApplyView {
+        try await send(.post, APIEndpoint.defaultRouteApply.rawValue, body: AnyEncodable(request), timeout: 35)
     }
 
     func updateConfiguration(_ request: ConfigUpdateRequest) async throws -> ConfigUpdateView {

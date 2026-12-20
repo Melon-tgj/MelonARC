@@ -54,6 +54,9 @@ type reloader struct {
 	// in the window between "the build finished" and "the build took effect",
 	// which is the window a pin used to fall into.
 	beforeCommit func()
+
+	defaultRouteCommitErr error
+	beforeRollback        func()
 }
 
 // reload re-reads the configuration file and installs it.

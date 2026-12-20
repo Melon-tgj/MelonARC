@@ -44,6 +44,17 @@ final class LocalizationTests: XCTestCase {
             "subscriptions.error.url_required", "subscriptions.error.url_invalid",
             "subscriptions.error.interval_invalid", "subscriptions.error.invalid_subscription",
             "subscriptions.error.conflict", "subscriptions.error.config_changed",
+            "error.config_not_file_backed", "error.invalid_default_route_target",
+            "error.config_not_readable", "error.default_route_not_editable",
+            "error.config_not_valid", "error.unknown_default_route_target",
+            "error.default_route_apply_failed",
+            "error.config_not_written", "error.default_route_missing_final",
+            "error.default_route_ambiguous_final", "error.default_route_final_not_last",
+            "error.default_route_unavailable",
+            "policies.default_route.use", "policies.default_route.sheet.title",
+            "policies.default_route.sheet.from", "policies.default_route.sheet.to",
+            "policies.default_route.sheet.front_count", "policies.default_route.retry_after_change",
+            "policies.default_route.confirm", "policies.default_route.cancel",
         ]
         for key in keys {
             XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)
@@ -55,7 +66,11 @@ final class LocalizationTests: XCTestCase {
     func testPlaceholdersAgreeBetweenLanguages() throws {
         let root = try catalog()
         let strings = try XCTUnwrap(root["strings"] as? [String: Any])
-        for key in ["startup.first_config_written", "policies.health", "connections.bytes", "settings.error"] {
+        for key in [
+            "startup.first_config_written", "policies.health", "connections.bytes", "settings.error",
+            "policies.default_route.sheet.from", "policies.default_route.sheet.to",
+            "policies.default_route.sheet.front_count",
+        ] {
             let en = try value(key, language: "en", in: strings)
             let zh = try value(key, language: "zh-Hans", in: strings)
             XCTAssertEqual(en.components(separatedBy: "%@").count, zh.components(separatedBy: "%@").count, key)

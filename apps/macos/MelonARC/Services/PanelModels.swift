@@ -161,6 +161,35 @@ final class PoliciesModel: BoundedPanelModel {
             throw error
         }
     }
+
+    func previewDefaultRoute(target: String) async throws -> DefaultRoutePreviewView {
+        guard let api else { throw APIError.unreachable("the API client is not available") }
+        clearWriteFailure()
+        do {
+            return try await api.previewDefaultRoute(DefaultRoutePreviewRequest(target: target))
+        } catch {
+            recordWriteFailure(error)
+            throw error
+        }
+    }
+
+    func applyDefaultRoute(_ preview: DefaultRoutePreviewView) async throws -> DefaultRouteApplyView {
+        guard let api else { throw APIError.unreachable("the API client is not available") }
+        clearWriteFailure()
+        let request = DefaultRouteApplyRequest(
+            version: preview.version,
+            currentTarget: preview.currentTarget ?? "",
+            target: preview.target
+        )
+        do {
+            let view = try await api.applyDefaultRoute(request)
+            refresh(force: true)
+            return view
+        } catch {
+            recordWriteFailure(error)
+            throw error
+        }
+    }
 }
 
 struct SubscriptionRefreshRecord: Equatable {

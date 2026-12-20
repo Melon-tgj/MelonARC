@@ -267,4 +267,42 @@ final class PanelNavigationUITests: XCTestCase {
         app.typeText("!")
         XCTAssertTrue((name.value as? String)?.contains("!") == true, "Expected keyboard input in the name field")
     }
+
+    func testDefaultRouteConfirmationShowsThePreviewBeforeAnyWrite() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("policies", in: app)
+
+        let button = element("policies.default_route.button", in: app)
+        guard button.waitForExistence(timeout: 5) else {
+            throw XCTSkip("no policy group exposes the default-route action")
+        }
+        XCTAssertTrue(button.isHittable, "the default-route button is not hittable")
+        button.click()
+
+        let sheet = element("policies.default_route.sheet", in: app)
+        guard sheet.waitForExistence(timeout: 5) else {
+            throw XCTSkip("the preview did not open a confirmation")
+        }
+        for identifier in [
+            "policies.default_route.current",
+            "policies.default_route.new",
+            "policies.default_route.front_count",
+            "policies.default_route.confirm",
+            "policies.default_route.cancel",
+        ] {
+            XCTAssertTrue(element(identifier, in: app).waitForExistence(timeout: 3), "no element for \(identifier)")
+        }
+        let confirm = element("policies.default_route.confirm", in: app)
+        let cancel = element("policies.default_route.cancel", in: app)
+        XCTAssertTrue(confirm.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+
+        let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        preview.name = "Default route preview before confirm"
+        add(preview)
+
+        cancel.click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 3))
+    }
 }

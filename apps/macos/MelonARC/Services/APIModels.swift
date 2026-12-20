@@ -327,6 +327,67 @@ struct SelectView: Decodable, Equatable {
     let active: String
 }
 
+struct DefaultRoutePreviewRequest: Encodable, Equatable {
+    let target: String
+}
+
+struct DefaultRoutePreviewView: Decodable, Equatable, Identifiable {
+    let version: String
+    let currentTarget: String?
+    let target: String
+    let frontRuleCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case version, currentTarget, target, frontRuleCount
+    }
+
+    var id: String { "\(version)-\(target)" }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(String.self, forKey: .version) ?? ""
+        currentTarget = try container.decodeIfPresent(String.self, forKey: .currentTarget)
+        target = try container.decodeIfPresent(String.self, forKey: .target) ?? ""
+        frontRuleCount = try container.decodeIfPresent(Int.self, forKey: .frontRuleCount) ?? 0
+    }
+
+    init(version: String, currentTarget: String? = nil, target: String, frontRuleCount: Int = 0) {
+        self.version = version
+        self.currentTarget = currentTarget
+        self.target = target
+        self.frontRuleCount = frontRuleCount
+    }
+}
+
+struct DefaultRouteApplyRequest: Encodable, Equatable {
+    let version: String
+    let currentTarget: String
+    let target: String
+}
+
+struct DefaultRouteApplyView: Decodable, Equatable {
+    let target: String
+    let applied: Bool
+    let routingSummary: RoutingSummaryView?
+
+    private enum CodingKeys: String, CodingKey {
+        case target, applied, routingSummary
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        target = try container.decodeIfPresent(String.self, forKey: .target) ?? ""
+        applied = try container.decodeIfPresent(Bool.self, forKey: .applied) ?? false
+        routingSummary = try container.decodeIfPresent(RoutingSummaryView.self, forKey: .routingSummary)
+    }
+
+    init(target: String, applied: Bool, routingSummary: RoutingSummaryView? = nil) {
+        self.target = target
+        self.applied = applied
+        self.routingSummary = routingSummary
+    }
+}
+
 /// The outcome of re-reading the configuration file.
 struct ReloadView: Decodable, Equatable {
     let ok: Bool

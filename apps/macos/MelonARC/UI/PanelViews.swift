@@ -167,6 +167,9 @@ struct PoliciesView: View {
     @Binding var selection: String?
     @Binding var path: NavigationPath
 
+    @State private var defaultRoutePreview: DefaultRoutePreviewView?
+    @State private var defaultRouteBusy = false
+
     private var isInitialFailure: Bool {
         if case .failed = model.phase { return true }
         return false
@@ -263,22 +266,34 @@ struct PoliciesView: View {
                                     .modifier(PanelRowInsets())
                                 }
                             } header: {
-                                NavigationLink(value: PanelDetailRoute.policyGroup(group.name)) {
-                                    HStack(spacing: LayoutMetrics.actionGap) {
-                                        Text(group.name)
-                                            .font(.headline)
-                                        Text(group.type)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        if isDefaultTarget(group.name) {
-                                            Text(Localization.text("policies.default_target"))
+                                HStack(spacing: LayoutMetrics.actionGap) {
+                                    NavigationLink(value: PanelDetailRoute.policyGroup(group.name)) {
+                                        HStack(spacing: LayoutMetrics.actionGap) {
+                                            Text(group.name)
+                                                .font(.headline)
+                                            Text(group.type)
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
+                                            if isDefaultTarget(group.name) {
+                                                Text(Localization.text("policies.default_target"))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Text(policyGroupSummary(group))
+                                                .foregroundStyle(group.failedMembers > 0 ? .orange : .secondary)
+                                                .accessibilityLabel(Text(policyGroupSummary(group)))
                                         }
-                                        Spacer()
-                                        Text(policyGroupSummary(group))
-                                            .foregroundStyle(group.failedMembers > 0 ? .orange : .secondary)
-                                            .accessibilityLabel(Text(policyGroupSummary(group)))
+                                    }
+                                    if !isDefaultTarget(group.name) {
+                                        Button {
+                                            requestDefaultRoute(for: group.name)
+                                        } label: {
+                                            Text(Localization.text("policies.default_route.use"))
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .disabled(defaultRouteBusy)
+                                        .accessibilityIdentifier("policies.default_route.button")
                                     }
                                 }
                                 .modifier(PanelRowInsets())
@@ -298,6 +313,23 @@ struct PoliciesView: View {
             }
         }
         .navigationTitle(Text("panel.policies.title"))
+        .sheet(item: $defaultRoutePreview) { preview in
+            DefaultRouteConfirmationView(preview: preview, model: model) {
+                overview.refresh()
+            }
+        }
+    }
+
+    private func requestDefaultRoute(for group: String) {
+        guard !defaultRouteBusy else { return }
+        defaultRouteBusy = true
+        Task {
+            defer { await MainActor.run { defaultRouteBusy = false } }
+            do {
+                let preview = try await model.previewDefaultRoute(target: group)
+                await MainActor.run { defaultRoutePreview = preview }
+            } catch {}
+        }
     }
 
     private func defaultTargetLabel(_ summary: RoutingSummaryView) -> String? {
@@ -316,6 +348,90 @@ struct PoliciesView: View {
     private func isDefaultTarget(_ groupName: String) -> Bool {
         guard let target = overview.configuration?.routingSummary?.defaultTarget else { return false }
         return target.caseInsensitiveCompare(groupName) == .orderedSame
+    }
+}
+
+private struct DefaultRouteConfirmationView: View {
+    let preview: DefaultRoutePreviewView
+    @ObservedObject var model: PoliciesModel
+    let onApplied: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var applying = false
+    @State private var failure: APIError?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: LayoutMetrics.formGap) {
+            Text(Localization.text("policies.default_route.sheet.title"))
+                .font(.headline)
+            Text(Localization.format(
+                "policies.default_route.sheet.from",
+                preview.currentTarget ?? Localization.text("overview.default_target.unset")
+            ))
+            .accessibilityIdentifier("policies.default_route.current")
+            Text(Localization.format("policies.default_route.sheet.to", preview.target))
+                .accessibilityIdentifier("policies.default_route.new")
+            Text(Localization.format("policies.default_route.sheet.front_count", String(preview.frontRuleCount)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("policies.default_route.front_count")
+            if let failure {
+                Text(Localization.errorText(failure.code))
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("policies.default_route.error")
+                if failure.code == "config_changed" {
+                    Text(Localization.text("policies.default_route.retry_after_change"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let detail = Formatting.redactedDetail(failure.detail) {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            HStack {
+                Spacer()
+                Button(Localization.text("policies.default_route.cancel")) { dismiss() }
+                    .accessibilityIdentifier("policies.default_route.cancel")
+                    .disabled(applying)
+                Button(Localization.text("policies.default_route.confirm")) {
+                    Task { await apply() }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("policies.default_route.confirm")
+                .disabled(applying || preview.version.isEmpty)
+            }
+        }
+        .padding(LayoutMetrics.sheetInset)
+        .accessibilityIdentifier("policies.default_route.sheet")
+    }
+
+    private func apply() async {
+        await MainActor.run {
+            applying = true
+            failure = nil
+        }
+        do {
+            _ = try await model.applyDefaultRoute(preview)
+            await MainActor.run {
+                applying = false
+                onApplied()
+                dismiss()
+            }
+        } catch let error as APIError {
+            await MainActor.run {
+                applying = false
+                failure = error
+            }
+        } catch {
+            await MainActor.run {
+                applying = false
+                failure = .unreachable(error.localizedDescription)
+            }
+        }
     }
 }
 

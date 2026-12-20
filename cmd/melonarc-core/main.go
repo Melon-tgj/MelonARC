@@ -273,6 +273,8 @@ func run(args []string) error {
 	}
 	state.reload = subReloader.reload
 	state.createSubscription = subReloader.createSubscription
+	state.previewDefaultRoute = subReloader.previewDefaultRoute
+	state.applyDefaultRoute = subReloader.applyDefaultRoute
 
 	// The refresh loop owns subscription updates from here on. A refresh that
 	// changes the node list goes through the same reload path an API request

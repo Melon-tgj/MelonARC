@@ -31,6 +31,10 @@ const (
 	// ActionSubscriptionCreate writes one [Subscription] declaration and
 	// installs the nodes it contributes.
 	ActionSubscriptionCreate = "subscription.create"
+	// ActionDefaultRoutePreview reads the editable FINAL target.
+	ActionDefaultRoutePreview = "default_route.preview"
+	// ActionDefaultRouteApply retargets the FINAL rule and installs it.
+	ActionDefaultRouteApply = "default_route.apply"
 )
 
 // The outcomes an audit entry can carry.

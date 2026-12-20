@@ -99,6 +99,12 @@ type daemonState struct {
 	// endpoint with a clear refusal instead of panicking.
 	createSubscription func(context.Context, api.SubscriptionCreateRequest) (api.SubscriptionView, bool, error)
 
+	// previewDefaultRoute and applyDefaultRoute are installed with reload. They
+	// share its rebuild and commit path; a state built without them answers the
+	// default-route endpoints with a clear refusal instead of panicking.
+	previewDefaultRoute func(context.Context, api.DefaultRoutePreviewRequest) (api.DefaultRoutePreviewView, error)
+	applyDefaultRoute   func(context.Context, api.DefaultRouteApplyRequest) (api.DefaultRouteApplyView, error)
+
 	// proxyStatus is the desktop proxy controller the startup path used. The
 	// API reads it so the four-state report describes what this process really
 	// did, rather than what the configuration file says it should have done.
@@ -641,6 +647,27 @@ func (s *daemonState) CreateSubscription(ctx context.Context, req api.Subscripti
 			"subscription management is not available in this process")
 	}
 	return s.createSubscription(ctx, req)
+}
+
+// PreviewDefaultRoute implements api.Provider. The reloader reads the same file
+// bytes the later apply will version-check, so the preview cannot describe a
+// different configuration from the one the submit will edit.
+func (s *daemonState) PreviewDefaultRoute(ctx context.Context, req api.DefaultRoutePreviewRequest) (api.DefaultRoutePreviewView, error) {
+	if s.previewDefaultRoute == nil {
+		return api.DefaultRoutePreviewView{}, api.Conflict("default_route_unavailable",
+			"this daemon was started without a configuration file, so the default route cannot be previewed")
+	}
+	return s.previewDefaultRoute(ctx, req)
+}
+
+// ApplyDefaultRoute implements api.Provider. It forwards to the reloader so the
+// write, rebuild and routing swap use the same commit point as a hand edit.
+func (s *daemonState) ApplyDefaultRoute(ctx context.Context, req api.DefaultRouteApplyRequest) (api.DefaultRouteApplyView, error) {
+	if s.applyDefaultRoute == nil {
+		return api.DefaultRouteApplyView{}, api.Conflict("default_route_unavailable",
+			"this daemon was started without a configuration file, so the default route cannot be changed")
+	}
+	return s.applyDefaultRoute(ctx, req)
 }
 
 // subscriptionView reports one subscription, with the zero answer for a name the

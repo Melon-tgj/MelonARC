@@ -179,6 +179,71 @@ func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+// handleDefaultRoutePreview reports the unique FINAL target that can be edited.
+func (s *Server) handleDefaultRoutePreview(w http.ResponseWriter, r *http.Request) {
+	var req DefaultRoutePreviewRequest
+	if err := decodeBody(r, &req); err != nil {
+		s.record(r, ActionDefaultRoutePreview, ResultFailed, "malformed request: "+err.Error())
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	defer drainBody(r)
+	if strings.TrimSpace(req.Target) == "" {
+		s.record(r, ActionDefaultRoutePreview, ResultFailed, "no target named")
+		writeError(w, http.StatusBadRequest, "bad_request", "target is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), handlerTimeout)
+	defer cancel()
+	view, err := s.provider.PreviewDefaultRoute(ctx, req)
+	if err != nil {
+		s.record(r, ActionDefaultRoutePreview, ResultFailed, req.Target+": "+err.Error())
+		writeProviderError(w, err)
+		return
+	}
+	s.record(r, ActionDefaultRoutePreview, ResultOK, view.CurrentTarget+" -> "+view.Target)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// handleDefaultRouteApply retargets the unique trailing FINAL rule.
+func (s *Server) handleDefaultRouteApply(w http.ResponseWriter, r *http.Request) {
+	var req DefaultRouteApplyRequest
+	if err := decodeBody(r, &req); err != nil {
+		s.record(r, ActionDefaultRouteApply, ResultFailed, "malformed request: "+err.Error())
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	defer drainBody(r)
+	switch {
+	case strings.TrimSpace(req.Version) == "":
+		s.record(r, ActionDefaultRouteApply, ResultFailed, "no version given")
+		writeError(w, http.StatusBadRequest, "bad_request", "version is required")
+		return
+	case strings.TrimSpace(req.CurrentTarget) == "":
+		s.record(r, ActionDefaultRouteApply, ResultFailed, "no current target given")
+		writeError(w, http.StatusBadRequest, "bad_request", "current_target is required")
+		return
+	case strings.TrimSpace(req.Target) == "":
+		s.record(r, ActionDefaultRouteApply, ResultFailed, "no target given")
+		writeError(w, http.StatusBadRequest, "bad_request", "target is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), reloadTimeout)
+	defer cancel()
+	view, err := s.provider.ApplyDefaultRoute(ctx, req)
+	if err != nil {
+		s.record(r, ActionDefaultRouteApply, ResultFailed, req.CurrentTarget+" -> "+req.Target+": "+err.Error())
+		writeProviderError(w, err)
+		return
+	}
+	detail := req.CurrentTarget + " -> " + view.Target
+	if !view.Applied {
+		detail += " (already applied)"
+	}
+	s.record(r, ActionDefaultRouteApply, ResultOK, detail)
+	writeJSON(w, http.StatusOK, view)
+}
+
 // reloadDetail describes a completed reload for the audit record.
 func reloadDetail(view ReloadView) string {
 	detail := fmt.Sprintf("%s: %d rules, %d groups", view.Path, view.RuleCount, view.GroupCount)

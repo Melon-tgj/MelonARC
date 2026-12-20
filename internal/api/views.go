@@ -644,6 +644,12 @@ type Provider interface {
 	// BadRequest; a file that would no longer validate is Unprocessable and
 	// leaves the old file in place.
 	UpdateConfig(ctx context.Context, req ConfigUpdateRequest) (ConfigUpdateView, error)
+	// PreviewDefaultRoute reads the main config and reports the current FINAL
+	// target together with a version derived from that exact file content.
+	PreviewDefaultRoute(ctx context.Context, req DefaultRoutePreviewRequest) (DefaultRoutePreviewView, error)
+	// ApplyDefaultRoute retargets the unique trailing FINAL rule after re-checking
+	// the preview version and current target, then installs the new config.
+	ApplyDefaultRoute(ctx context.Context, req DefaultRouteApplyRequest) (DefaultRouteApplyView, error)
 }
 
 // ConfigUpdateRequest is the body of POST /v1/config/update. Pointers keep an
@@ -660,4 +666,32 @@ type ConfigUpdateView struct {
 	LogLevel        string   `json:"log_level,omitempty"`
 	SystemProxy     bool     `json:"system_proxy"`
 	RestartRequired []string `json:"restart_required"`
+}
+
+// DefaultRoutePreviewRequest is the body of POST /v1/default-route/preview.
+type DefaultRoutePreviewRequest struct {
+	Target string `json:"target"`
+}
+
+// DefaultRoutePreviewView reports the editable FINAL target and the version a
+// later apply must carry. FrontRuleCount excludes rule-set declarations.
+type DefaultRoutePreviewView struct {
+	Version        string `json:"version"`
+	CurrentTarget  string `json:"current_target,omitempty"`
+	Target         string `json:"target"`
+	FrontRuleCount int    `json:"front_rule_count"`
+}
+
+// DefaultRouteApplyRequest is the body of POST /v1/default-route/apply.
+type DefaultRouteApplyRequest struct {
+	Version       string `json:"version"`
+	CurrentTarget string `json:"current_target"`
+	Target        string `json:"target"`
+}
+
+// DefaultRouteApplyView reports the installed FINAL target after apply.
+type DefaultRouteApplyView struct {
+	Target  string              `json:"target"`
+	Applied bool                `json:"applied"`
+	Summary *RoutingSummaryView `json:"routing_summary,omitempty"`
 }

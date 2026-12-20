@@ -236,6 +236,8 @@ func (s *Server) routes() http.Handler {
 	// The write endpoints keep the same authentication and the same error
 	// shape. They are the only two places that change a running daemon.
 	mux.HandleFunc("/v1/policies/select", s.only(http.MethodPost, s.handleSelect))
+	mux.HandleFunc("/v1/default-route/preview", s.only(http.MethodPost, s.handleDefaultRoutePreview))
+	mux.HandleFunc("/v1/default-route/apply", s.only(http.MethodPost, s.handleDefaultRouteApply))
 	mux.HandleFunc("/v1/config/reload", s.only(http.MethodPost, s.handleReload))
 	mux.HandleFunc("/v1/config/update", s.only(http.MethodPost, s.handleConfigUpdate))
 	mux.HandleFunc("/", s.handleNotFound)

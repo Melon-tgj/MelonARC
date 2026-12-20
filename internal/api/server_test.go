@@ -41,7 +41,13 @@ type fakeProvider struct {
 	createView    SubscriptionView
 	createCreated bool
 	createErr     error
+	previewView   DefaultRoutePreviewView
+	previewErr    error
+	applyView     DefaultRouteApplyView
+	applyErr      error
 	lastCreate    SubscriptionCreateRequest
+	lastPreview   DefaultRoutePreviewRequest
+	lastApply     DefaultRouteApplyRequest
 	lastLimit     int
 	lastReq       ExplainRequest
 	lastFailLimit int
@@ -109,6 +115,15 @@ func (f *fakeProvider) ReloadConfig(context.Context) (ReloadView, error) {
 func (f *fakeProvider) UpdateConfig(_ context.Context, req ConfigUpdateRequest) (ConfigUpdateView, error) {
 	f.lastUpdate = req
 	return f.updateView, f.updateErr
+}
+
+func (f *fakeProvider) PreviewDefaultRoute(_ context.Context, req DefaultRoutePreviewRequest) (DefaultRoutePreviewView, error) {
+	f.lastPreview = req
+	return f.previewView, f.previewErr
+}
+func (f *fakeProvider) ApplyDefaultRoute(_ context.Context, req DefaultRouteApplyRequest) (DefaultRouteApplyView, error) {
+	f.lastApply = req
+	return f.applyView, f.applyErr
 }
 func (f *fakeProvider) Subscriptions(context.Context) SubscriptionListView {
 	return f.subscriptions

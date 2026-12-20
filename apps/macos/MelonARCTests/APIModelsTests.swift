@@ -57,6 +57,73 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(APIError.api("bad_request", 400, nil).code, "bad_request")
     }
 
+    func testDefaultRouteErrorCodesStayStableForLocalization() {
+        for code in [
+            "config_not_file_backed", "invalid_default_route_target", "config_not_readable",
+            "default_route_not_editable", "config_not_valid", "unknown_default_route_target",
+            "config_changed", "default_route_apply_failed", "config_not_written",
+            "default_route_missing_final", "default_route_ambiguous_final",
+            "default_route_final_not_last", "default_route_unavailable",
+        ] {
+            XCTAssertEqual(APIError.api(code, 409, "detail").code, code)
+        }
+    }
+
+    func testDefaultRoutePreviewDecodesTheExactTargetAndFileVersion() throws {
+        let raw = #"{"version":"abc","current_target":"manual","target":"backup","front_rule_count":2}"#
+        let view = try decoder().decode(DefaultRoutePreviewView.self, from: Data(raw.utf8))
+        XCTAssertEqual(view.version, "abc")
+        XCTAssertEqual(view.currentTarget, "manual")
+        XCTAssertEqual(view.target, "backup")
+        XCTAssertEqual(view.frontRuleCount, 2)
+        XCTAssertEqual(view.id, "abc-backup")
+    }
+
+    func testDefaultRoutePreviewToleratesAnOlderCoreWithoutOptionalFields() throws {
+        let raw = #"{"version":"abc","target":"DIRECT"}"#
+        let view = try decoder().decode(DefaultRoutePreviewView.self, from: Data(raw.utf8))
+        XCTAssertNil(view.currentTarget)
+        XCTAssertEqual(view.frontRuleCount, 0)
+        XCTAssertEqual(view.target, "DIRECT")
+    }
+
+    func testDefaultRouteApplyDecodesTheReadbackSummary() throws {
+        let raw = """
+        {"target":"backup","applied":true,
+         "routing_summary":{"has_final":true,"default_target":"backup"}}
+        """
+        let view = try decoder().decode(DefaultRouteApplyView.self, from: Data(raw.utf8))
+        XCTAssertEqual(view.target, "backup")
+        XCTAssertTrue(view.applied)
+        XCTAssertEqual(view.routingSummary?.hasFinal, true)
+        XCTAssertEqual(view.routingSummary?.defaultTarget, "backup")
+    }
+
+    func testDefaultRouteApplyWithoutSummaryStillDecodes() throws {
+        let raw = #"{"target":"backup","applied":false}"#
+        let view = try decoder().decode(DefaultRouteApplyView.self, from: Data(raw.utf8))
+        XCTAssertFalse(view.applied)
+        XCTAssertNil(view.routingSummary)
+    }
+
+    func testDefaultRouteRequestsUseTheCoreFieldNames() throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let preview = try JSONSerialization.jsonObject(
+            with: encoder.encode(DefaultRoutePreviewRequest(target: "backup"))
+        ) as? [String: Any]
+        XCTAssertEqual(preview?["target"] as? String, "backup")
+        XCTAssertEqual(preview?.count, 1)
+
+        let apply = try JSONSerialization.jsonObject(
+            with: encoder.encode(DefaultRouteApplyRequest(version: "abc", currentTarget: "manual", target: "backup"))
+        ) as? [String: Any]
+        XCTAssertEqual(apply?["version"] as? String, "abc")
+        XCTAssertEqual(apply?["current_target"] as? String, "manual")
+        XCTAssertEqual(apply?["target"] as? String, "backup")
+        XCTAssertEqual(apply?.count, 3)
+    }
+
     func testNamesInRefreshPathsAreEscapedAsOneSegment() {
         XCTAssertEqual(APIEndpoint.escapedSegment("a/b c"), "a%2Fb%20c")
         XCTAssertEqual(
