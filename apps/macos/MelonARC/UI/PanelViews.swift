@@ -324,11 +324,11 @@ struct PoliciesView: View {
         guard !defaultRouteBusy else { return }
         defaultRouteBusy = true
         Task {
-            defer { await MainActor.run { defaultRouteBusy = false } }
             do {
                 let preview = try await model.previewDefaultRoute(target: group)
                 await MainActor.run { defaultRoutePreview = preview }
             } catch {}
+            await MainActor.run { defaultRouteBusy = false }
         }
     }
 

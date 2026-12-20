@@ -8398,3 +8398,11 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **遗留与下一步**：确认单按钮在 List 头部的命中性、回读后的默认目标徽标刷新、冲突与回退失败文案只能由 macOS CI / 独立 VM 验；未改 `ci.yml`、未推送、未建标签、未发布。下一步等快照推送后查 CI；全绿后按方案继续 U02–U07 / F07–F10 或用户指定项。
 - **扩展点**：两个路径只加 `APIEndpoint` case 与 `APIClient` 方法，传输/鉴权/错误映射不动；预览/提交请求响应类型是独立值类型，后续其它「写入前先看差异」动作可复用同一分层；错误码继续走 `Localization.errorText` + `check-strings.py` 运行时家族 + catalog 一处登记；面板数量与协议清单未写死。
 - **提交范围**：本阶段 Swift、文案、门禁脚本与本文档，连同上一轮已在工作树中的 Go 核心改动一并本地提交；`.d1-brief.md`、`.d1-brief2.md` 提交前删除，不进仓库；临时 typecheck 副本在 `/tmp/opencode/`，不提交。
+
+## CI #58 修复 — defer 中不能 await（2026-12-21）
+
+- **背景**：D1（a43e76c）快照推送后 CI #58 变红：Go/Frontend/Interop 绿，macOS 与 glass 两 job 同报 `PanelViews.swift:327:37: error: 'async' call cannot occur in a defer body`，未产出 DMG。
+- **根因**：`requestDefaultRoute` 的 Task 里用 `defer { await MainActor.run { defaultRouteBusy = false } }` 复位忙碌标志，Swift 不允许在 defer 体内 await；本地只有 parse 验证，查不出此类语义错误。
+- **修复**：只改 `PanelViews.swift` 一处——删 defer，改为 do/catch 之后统一 `await MainActor.run { defaultRouteBusy = false }`；成功与抛错两条路径都在结束时于 MainActor 复位，时序与原意一致，不新增 Task。
+- **验证**：`swiftc -swift-version 5 -parse PanelViews.swift` 通过；`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（311 键、210 字面引用、2 语言）；`git diff --check` 干净。完整编译与 UI 测试只能由推送后 macOS CI 验证。
+- **遗留与下一步**：快照推送后 5 分钟查 CI #59；全绿则 D1 关闭，按方案继续 U02–U07 / F07–F10 或用户指定项。未改 ci.yml、未建标签、未发布。
