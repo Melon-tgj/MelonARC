@@ -56,6 +56,63 @@ func (s *Server) handleSubscriptionCreate(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, view)
 }
 
+// handleSubscriptionUpdate replaces the values of one declared subscription.
+// The name is the path segment, so the body cannot rename a declaration; the
+// URL is kept out of the audit detail for the same reason as on create. A
+// request whose values are already declared is a successful no-change answer.
+func (s *Server) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request) {
+	var req SubscriptionUpdateRequest
+	if err := decodeBody(r, &req); err != nil {
+		s.record(r, ActionSubscriptionUpdate, ResultFailed, "malformed request: "+err.Error())
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	defer drainBody(r)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		s.record(r, ActionSubscriptionUpdate, ResultFailed, "no name given")
+		writeError(w, http.StatusNotFound, "unknown_subscription", "no subscription is named here")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), reloadTimeout)
+	defer cancel()
+	view, updated, err := s.provider.UpdateSubscription(ctx, name, req)
+	if err != nil {
+		s.record(r, ActionSubscriptionUpdate, ResultFailed, name+": "+err.Error())
+		writeProviderError(w, err)
+		return
+	}
+	result := "unchanged"
+	if updated {
+		result = "updated"
+	}
+	s.record(r, ActionSubscriptionUpdate, ResultOK, name+": "+result)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// handleSubscriptionDelete removes one declared subscription. The name is a
+// path segment and the request takes no body; the audit detail carries only the
+// name and the outcome, never the address of a declared source.
+func (s *Server) handleSubscriptionDelete(w http.ResponseWriter, r *http.Request) {
+	defer drainBody(r)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		s.record(r, ActionSubscriptionDelete, ResultFailed, "no name given")
+		writeError(w, http.StatusNotFound, "unknown_subscription", "no subscription is named here")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), reloadTimeout)
+	defer cancel()
+	view, err := s.provider.DeleteSubscription(ctx, name)
+	if err != nil {
+		s.record(r, ActionSubscriptionDelete, ResultFailed, name+": "+err.Error())
+		writeProviderError(w, err)
+		return
+	}
+	s.record(r, ActionSubscriptionDelete, ResultOK, name+": deleted")
+	writeJSON(w, http.StatusOK, view)
+}
+
 // handleSubscriptionSkipped serves one page of a subscription's skip detail.
 //
 // The name is a path segment, so a subscription whose name contains a slash —

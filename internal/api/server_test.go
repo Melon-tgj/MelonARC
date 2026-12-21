@@ -41,11 +41,18 @@ type fakeProvider struct {
 	createView    SubscriptionView
 	createCreated bool
 	createErr     error
+	updateSubView SubscriptionView
+	updateSubMade bool
+	updateSubErr  error
+	deleteView    SubscriptionDeleteView
+	deleteErr     error
 	previewView   DefaultRoutePreviewView
 	previewErr    error
 	applyView     DefaultRouteApplyView
 	applyErr      error
 	lastCreate    SubscriptionCreateRequest
+	lastSubUpdate subUpdateQuery
+	lastSubDelete string
 	lastPreview   DefaultRoutePreviewRequest
 	lastApply     DefaultRouteApplyRequest
 	lastOffset    int
@@ -57,6 +64,13 @@ type fakeProvider struct {
 	lastSkipped   skippedQuery
 	lastUpdate    ConfigUpdateRequest
 	reloadCalls   int
+}
+
+// subUpdateQuery records the name and body an update request passed to the
+// provider, so the transport test can check the path is the identity.
+type subUpdateQuery struct {
+	name string
+	req  SubscriptionUpdateRequest
 }
 
 // skippedQuery records the page a test asked for, so the transport tests can
@@ -155,6 +169,22 @@ func (f *fakeProvider) CreateSubscription(_ context.Context, req SubscriptionCre
 		view.Name = req.Name
 	}
 	return view, f.createCreated, f.createErr
+}
+func (f *fakeProvider) UpdateSubscription(_ context.Context, name string, req SubscriptionUpdateRequest) (SubscriptionView, bool, error) {
+	f.lastSubUpdate = subUpdateQuery{name: name, req: req}
+	view := f.updateSubView
+	if view.Name == "" {
+		view.Name = name
+	}
+	return view, f.updateSubMade, f.updateSubErr
+}
+func (f *fakeProvider) DeleteSubscription(_ context.Context, name string) (SubscriptionDeleteView, error) {
+	f.lastSubDelete = name
+	view := f.deleteView
+	if view.Subscription == "" {
+		view.Subscription = name
+	}
+	return view, f.deleteErr
 }
 
 func newTestServer(t *testing.T, p Provider) *Server {

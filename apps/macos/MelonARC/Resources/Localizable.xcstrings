@@ -3409,6 +3409,54 @@
         }
       }
     },
+    "error.subscription_in_use": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This subscription is still in use. Edit the places listed below first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该订阅仍被使用。请先修改下面列出的位置。"
+          }
+        }
+      }
+    },
+    "error.subscription_import_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription could not be imported. Check the address and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅导入失败。请检查地址后重试。"
+          }
+        }
+      }
+    },
+    "error.subscription_apply_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The change could not be applied to the running configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改未能应用到当前配置。"
+          }
+        }
+      }
+    },
     "error.not_found": {
       "localizations": {
         "en": {

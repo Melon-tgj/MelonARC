@@ -100,6 +100,16 @@ type daemonState struct {
 	// endpoint with a clear refusal instead of panicking.
 	createSubscription func(context.Context, api.SubscriptionCreateRequest) (api.SubscriptionView, bool, error)
 
+	// updateSubscription is installed with createSubscription. It replaces one
+	// declared subscription through the same reloader commit path; a state
+	// built without it answers the update endpoint with a clear refusal.
+	updateSubscription func(context.Context, string, api.SubscriptionUpdateRequest) (api.SubscriptionView, bool, error)
+
+	// deleteSubscription is installed with updateSubscription. It removes one
+	// declaration through the same reloader commit path; a state built without
+	// it answers the delete endpoint with a clear refusal.
+	deleteSubscription func(context.Context, string) (api.SubscriptionDeleteView, error)
+
 	// previewDefaultRoute and applyDefaultRoute are installed with reload. They
 	// share its rebuild and commit path; a state built without them answers the
 	// default-route endpoints with a clear refusal instead of panicking.
@@ -665,6 +675,28 @@ func (s *daemonState) CreateSubscription(ctx context.Context, req api.Subscripti
 			"subscription management is not available in this process")
 	}
 	return s.createSubscription(ctx, req)
+}
+
+// UpdateSubscription implements api.Provider. Like create, the reloader owns the
+// multi-step operation; the state only forwards so the API stays unaware of how
+// a file, a fetched body and a routing snapshot are kept in step.
+func (s *daemonState) UpdateSubscription(ctx context.Context, name string, req api.SubscriptionUpdateRequest) (api.SubscriptionView, bool, error) {
+	if s.updateSubscription == nil {
+		return api.SubscriptionView{}, false, api.Unprocessable("subscription_unavailable",
+			"subscription management is not available in this process")
+	}
+	return s.updateSubscription(ctx, name, req)
+}
+
+// DeleteSubscription implements api.Provider. Like create and update, the
+// reloader owns the multi-step operation; the state only forwards so the API
+// stays unaware of how the file, the manager and the routing snapshot agree.
+func (s *daemonState) DeleteSubscription(ctx context.Context, name string) (api.SubscriptionDeleteView, error) {
+	if s.deleteSubscription == nil {
+		return api.SubscriptionDeleteView{}, api.Unprocessable("subscription_unavailable",
+			"subscription management is not available in this process")
+	}
+	return s.deleteSubscription(ctx, name)
 }
 
 // PreviewDefaultRoute implements api.Provider. The reloader reads the same file

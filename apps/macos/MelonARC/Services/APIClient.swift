@@ -30,12 +30,19 @@ enum APIEndpoint: String, CaseIterable {
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
+    /// The path of one subscription declaration. PUT and DELETE share it, and
+    /// the refresh and skipped-detail paths grow out of it, so a name is
+    /// escaped once for every operation on that declaration.
+    static func subscription(_ name: String) -> String {
+        "/v1/subscriptions/\(escapedSegment(name))"
+    }
+
     static func subscriptionRefresh(_ name: String) -> String {
-        "/v1/subscriptions/\(escapedSegment(name))/refresh"
+        "\(subscription(name))/refresh"
     }
 
     static func subscriptionSkipped(_ name: String, offset: Int, limit: Int) -> String {
-        "/v1/subscriptions/\(escapedSegment(name))/skipped?offset=\(offset)&limit=\(limit)"
+        "\(subscription(name))/skipped?offset=\(offset)&limit=\(limit)"
     }
 
     /// A rules window. The first page keeps the historical `?limit=` shape so a
@@ -68,10 +75,22 @@ enum APIError: Error, Equatable, LocalizedError {
     case transport(TransportFailure, String)
     /// The core answered, but not with the expected body.
     case status(Int, String?)
-    /// The core answered with a structured error of its own.
-    case api(String, Int, String?)
+    /// The core answered with a structured error of its own. `references` is
+    /// empty unless the core named the places that caused a refusal; the
+    /// default keeps every existing constructor call site unchanged.
+    case api(String, Int, String?, references: [SubscriptionReference] = [])
     /// The body could not be decoded.
     case decoding(String)
+
+    /// The places the core named as the reason for a refusal. One accessor for
+    /// the interface, so a caller never has to pattern-match the error to find
+    /// whether it can offer "edit these first".
+    var references: [SubscriptionReference] {
+        switch self {
+        case .api(_, _, _, let references): return references
+        default: return []
+        }
+    }
 
     var code: String {
         switch self {
@@ -85,7 +104,7 @@ enum APIError: Error, Equatable, LocalizedError {
             case .other: return "unreachable"
             }
         case .status: return "http_status"
-        case .api(let code, _, _): return code
+        case .api(let code, _, _, _): return code
         case .decoding: return "decoding"
         }
     }
@@ -103,7 +122,7 @@ enum APIError: Error, Equatable, LocalizedError {
         case .status(let code, let apiCode):
             let suffix = apiCode.map { " (\($0))" } ?? ""
             return "the core answered with HTTP \(code)\(suffix)"
-        case .api(let code, let status, let message):
+        case .api(let code, let status, let message, _):
             let suffix = message.map { ": \($0)" } ?? ""
             return "the core answered HTTP \(status) with \(code)\(suffix)"
         case .decoding(let detail):
@@ -214,6 +233,19 @@ final class APIClient {
         )
     }
 
+    /// Replaces one declaration. The name travels only in the path; the body
+    /// carries the values, so a successful answer is the ordinary subscription
+    /// view the list already renders.
+    func updateSubscription(_ name: String, request: SubscriptionUpdateRequest) async throws -> SubscriptionView {
+        try await send(.put, APIEndpoint.subscription(name), body: AnyEncodable(request), timeout: 35)
+    }
+
+    /// Removes one declaration. The answer reports how many imported nodes went
+    /// away, so a caller can describe the result without another list read.
+    func deleteSubscription(_ name: String) async throws -> SubscriptionDeleteView {
+        try await send(.delete, APIEndpoint.subscription(name), timeout: 35)
+    }
+
     func refreshSubscription(_ name: String) async throws -> SubscriptionRefreshView {
         try await send(.post, APIEndpoint.subscriptionRefresh(name), timeout: 35)
     }
@@ -256,6 +288,8 @@ final class APIClient {
     private enum Method: String {
         case get = "GET"
         case post = "POST"
+        case put = "PUT"
+        case delete = "DELETE"
     }
 
     private func send<T: Decodable>(
@@ -308,7 +342,7 @@ final class APIClient {
             throw APIError.unauthorized
         default:
             if let envelope = try? Self.makeDecoder().decode(APIErrorEnvelope.self, from: data) {
-                throw APIError.api(envelope.error.code, http.statusCode, envelope.error.message)
+                throw envelope.apiError(status: http.statusCode)
             }
             throw APIError.status(http.statusCode, nil)
         }

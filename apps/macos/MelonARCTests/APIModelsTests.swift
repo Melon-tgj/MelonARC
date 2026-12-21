@@ -7,6 +7,12 @@ final class APIModelsTests: XCTestCase {
         return decoder
     }
 
+    private func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
+    }
+
     func testConfigurationDecodesAllFiveProxyStates() throws {
         let raw = """
         {"log_level":"info","system_proxy":true,
@@ -156,6 +162,98 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(object?["name"] as? String, "demo")
         XCTAssertEqual(object?["url"] as? String, "https://example.org/feed")
         XCTAssertEqual(object?["interval_seconds"] as? Int, 21600)
+    }
+
+    // MARK: - Subscription update and removal
+
+    func testSubscriptionItemPathEscapesTheNameAsOneSegment() {
+        XCTAssertEqual(APIEndpoint.subscription("a/b"), "/v1/subscriptions/a%2Fb")
+        XCTAssertEqual(APIEndpoint.subscription("a/b c"), "/v1/subscriptions/a%2Fb%20c")
+        XCTAssertEqual(APIEndpoint.subscriptionRefresh("a/b"), "/v1/subscriptions/a%2Fb/refresh")
+        XCTAssertEqual(
+            APIEndpoint.subscriptionSkipped("a/b", offset: 8, limit: 50),
+            "/v1/subscriptions/a%2Fb/skipped?offset=8&limit=50"
+        )
+    }
+
+    func testSubscriptionUpdateRequestUsesTheCoreFieldNames() throws {
+        let object = try JSONSerialization.jsonObject(
+            with: encoder().encode(SubscriptionUpdateRequest(url: "https://example.org/feed", intervalSeconds: 3600))
+        ) as? [String: Any]
+        XCTAssertEqual(object?["url"] as? String, "https://example.org/feed")
+        XCTAssertEqual(object?["interval_seconds"] as? Int, 3600)
+        XCTAssertEqual(object?.count, 2, "the name belongs to the path, not the body")
+    }
+
+    func testSubscriptionUpdateRequestOmitsIntervalForTheCoreDefault() throws {
+        let object = try JSONSerialization.jsonObject(
+            with: encoder().encode(SubscriptionUpdateRequest(url: "https://example.org/feed", intervalSeconds: nil))
+        ) as? [String: Any]
+        XCTAssertEqual(object?["url"] as? String, "https://example.org/feed")
+        XCTAssertNil(object?["interval_seconds"])
+        XCTAssertEqual(object?.count, 1)
+    }
+
+    func testSubscriptionDeleteViewDecodesRemovedNameAndNodeCount() throws {
+        let raw = #"{"subscription":"a/b","nodes":7}"#
+        let view = try decoder().decode(SubscriptionDeleteView.self, from: Data(raw.utf8))
+        XCTAssertEqual(view.subscription, "a/b")
+        XCTAssertEqual(view.nodes, 7)
+    }
+
+    func testErrorEnvelopeDecodesAndMapsStructuredReferences() throws {
+        let raw = """
+        {"error":{"code":"subscription_in_use","message":"3 places still use daily",
+         "references":[{"kind":"group","name":"streaming","target":"daily/node-a"},
+         {"kind":"rule","name":"DOMAIN,example.org","target":"daily"}]}}
+        """
+        let envelope = try decoder().decode(APIErrorEnvelope.self, from: Data(raw.utf8))
+        let references = [
+            SubscriptionReference(kind: "group", name: "streaming", target: "daily/node-a"),
+            SubscriptionReference(kind: "rule", name: "DOMAIN,example.org", target: "daily"),
+        ]
+        XCTAssertEqual(envelope.error.code, "subscription_in_use")
+        XCTAssertEqual(envelope.error.references, references)
+        XCTAssertEqual(envelope.error.references?.first?.id, "group|streaming|daily/node-a")
+
+        let error = envelope.apiError(status: 409)
+        XCTAssertEqual(error.code, "subscription_in_use")
+        XCTAssertEqual(error.references, references)
+        XCTAssertTrue(error.detail.contains("409"))
+        XCTAssertTrue(error.detail.contains("3 places still use daily"))
+    }
+
+    func testAnOlderCoreErrorBodyWithoutReferencesStillDecodes() throws {
+        let raw = #"{"error":{"code":"unknown_subscription","message":"unknown subscription"}}"#
+        let envelope = try decoder().decode(APIErrorEnvelope.self, from: Data(raw.utf8))
+        XCTAssertNil(envelope.error.references)
+
+        let error = envelope.apiError(status: 404)
+        XCTAssertEqual(error.code, "unknown_subscription")
+        XCTAssertTrue(error.references.isEmpty)
+        XCTAssertEqual(error.detail, "the core answered HTTP 404 with unknown_subscription: unknown subscription")
+    }
+
+    func testSubscriptionWriteErrorCodesStayStableForLocalization() {
+        for code in [
+            "unknown_subscription", "subscription_in_use", "invalid_subscription",
+            "subscription_import_failed", "subscription_apply_failed",
+            "config_changed", "config_not_written",
+        ] {
+            XCTAssertEqual(APIError.api(code, 409, "detail").code, code)
+            XCTAssertTrue(APIError.api(code, 409, "detail").references.isEmpty)
+        }
+    }
+
+    func testReferencesAccessorIsEmptyForOtherErrorKinds() {
+        XCTAssertTrue(APIError.status(409, nil).references.isEmpty)
+        XCTAssertTrue(APIError.transport(.timedOut, "detail").references.isEmpty)
+        XCTAssertEqual(
+            APIError.api("subscription_in_use", 409, nil, references: [
+                SubscriptionReference(kind: "rule", name: "FINAL", target: "daily"),
+            ]).references.count,
+            1
+        )
     }
 
     func testRefreshFailureCodesDecodeWithAFallback() throws {

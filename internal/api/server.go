@@ -220,6 +220,16 @@ func (s *Server) routes() http.Handler {
 		}
 		s.handleSubscriptions(w, r)
 	}, http.MethodGet, http.MethodPost))
+	// The named path both replaces and removes a declaration. The two verbs
+	// are dispatched here so the mux keeps one identity for a name, including
+	// one carrying a percent-encoded slash.
+	mux.HandleFunc("/v1/subscriptions/{name}", s.onlyMethods(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			s.handleSubscriptionDelete(w, r)
+			return
+		}
+		s.handleSubscriptionUpdate(w, r)
+	}, http.MethodPut, http.MethodDelete))
 	mux.HandleFunc("/v1/subscriptions/{name}/skipped", s.only(http.MethodGet, s.handleSubscriptionSkipped))
 	mux.HandleFunc("/v1/subscriptions/{name}/refresh", s.only(http.MethodPost, s.handleSubscriptionRefresh))
 	mux.HandleFunc("/v1/audit", s.only(http.MethodGet, s.handleAudit))
@@ -436,13 +446,18 @@ type errorView struct {
 	Error struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		// References is present only when a refusal can name the parts of the
+		// compiled configuration that caused it.
+		References []SubscriptionReference `json:"references,omitempty"`
 	} `json:"error"`
 }
 
-// writeError writes a JSON error response.
-func writeError(w http.ResponseWriter, status int, code, message string) {
+// writeError writes a JSON error response, with the references of a refusal
+// when it has any.
+func writeError(w http.ResponseWriter, status int, code, message string, references ...SubscriptionReference) {
 	var body errorView
 	body.Error.Code = code
 	body.Error.Message = message
+	body.Error.References = references
 	writeJSON(w, status, body)
 }

@@ -531,6 +531,35 @@ type SubscriptionCreateRequest struct {
 	IntervalSeconds int64  `json:"interval_seconds,omitempty"`
 }
 
+// SubscriptionUpdateRequest is the body of PUT /v1/subscriptions/{name}. The
+// name is the path, not a field: a declaration is replaced as a whole, so the
+// body carries exactly the same values a create body would after its name.
+// Omitting IntervalSeconds selects the six-hour default, as on create.
+type SubscriptionUpdateRequest struct {
+	URL             string `json:"url"`
+	IntervalSeconds int64  `json:"interval_seconds,omitempty"`
+}
+
+// SubscriptionDeleteView is the answer to a successful removal. Nodes is how
+// many imported nodes the removed declaration contributed, so a client can
+// describe what went away without reading the whole subscription list again.
+type SubscriptionDeleteView struct {
+	Subscription string `json:"subscription"`
+	Nodes        int    `json:"nodes"`
+}
+
+// SubscriptionReference is one place in the compiled configuration that keeps
+// a subscription in use. Kind is "group" or "rule"; Name is the group name or
+// the rule in configuration syntax; Target is the name it points at, which is
+// either the subscription's group or one of the nodes its import contributed.
+// It is carried by a subscription_in_use error, so a client can name the places
+// that have to be edited before the removal can be retried.
+type SubscriptionReference struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Target string `json:"target"`
+}
+
 // SkippedListView is one page of a subscription's skip detail.
 //
 // Refreshed separates "nothing was skipped" from "no refresh has completed
@@ -629,6 +658,17 @@ type Provider interface {
 	// declaration is a Conflict; an import or apply failure is Unprocessable
 	// and leaves the running daemon untouched.
 	CreateSubscription(ctx context.Context, req SubscriptionCreateRequest) (SubscriptionView, bool, error)
+	// UpdateSubscription replaces the values of one declared subscription. It
+	// reports updated=false when the declaration already carries them. An
+	// unknown name is NotFound; a malformed patch is BadRequest; an import or
+	// apply failure is Unprocessable and leaves the running daemon untouched.
+	UpdateSubscription(ctx context.Context, name string, req SubscriptionUpdateRequest) (SubscriptionView, bool, error)
+	// DeleteSubscription removes one declared subscription together with its
+	// nodes. An unknown name is NotFound; a declaration that the compiled
+	// configuration still refers to is a Conflict carrying its references; an
+	// import or apply failure is Unprocessable and leaves the running daemon
+	// untouched.
+	DeleteSubscription(ctx context.Context, name string) (SubscriptionDeleteView, error)
 	// History describes the observation history: how much it holds and
 	// whether its last write succeeded.
 	History(ctx context.Context) HistoryView

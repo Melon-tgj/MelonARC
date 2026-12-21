@@ -486,6 +486,34 @@ struct SubscriptionCreateRequest: Encodable, Equatable {
     let intervalSeconds: Int64?
 }
 
+/// The body of `PUT /v1/subscriptions/{name}`. The name is the path, not a
+/// field: a declaration is replaced as a whole. Omitting `intervalSeconds`
+/// omits `interval_seconds` on the wire, which selects the core's six-hour
+/// default just as it does on create.
+struct SubscriptionUpdateRequest: Encodable, Equatable {
+    let url: String
+    let intervalSeconds: Int64?
+}
+
+/// The answer to a successful `DELETE /v1/subscriptions/{name}`. `nodes` is how
+/// many imported nodes the removed declaration contributed.
+struct SubscriptionDeleteView: Decodable, Equatable {
+    let subscription: String
+    let nodes: Int
+}
+
+/// One place in the compiled configuration that keeps a subscription in use.
+/// `kind` is "group" or "rule"; `name` is that group or rule; `target` is the
+/// name it points at. Carried by a `subscription_in_use` error so an interface
+/// can name what has to be edited before a removal can be retried.
+struct SubscriptionReference: Decodable, Equatable, Identifiable {
+    let kind: String
+    let name: String
+    let target: String
+
+    var id: String { "\(kind)|\(name)|\(target)" }
+}
+
 struct SubscriptionSkippedEntryView: Decodable, Equatable {
     let item: Int
     let reason: String
@@ -801,11 +829,22 @@ struct ConfigUpdateView: Decodable, Equatable {
 }
 
 /// The shape every error response uses: `{"error":{"code":…,"message":…}}`.
+/// A refusal that can name its causes adds an optional `references` array; an
+/// older core simply omits it, and decoding still succeeds.
 struct APIErrorEnvelope: Decodable, Equatable {
     struct Body: Decodable, Equatable {
         let code: String
         let message: String
+        let references: [SubscriptionReference]?
     }
 
     let error: Body
+
+    /// The only mapping from a structured core error to the error the
+    /// interface works with. The HTTP status comes from the response, never
+    /// from the body. Keeping it pure makes the reference payload testable
+    /// without a network call.
+    func apiError(status: Int) -> APIError {
+        APIError.api(error.code, status, error.message, references: error.references ?? [])
+    }
 }

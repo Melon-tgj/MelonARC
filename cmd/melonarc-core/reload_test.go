@@ -127,6 +127,8 @@ func assembleCore(t *testing.T, cfgPath string) *testCore {
 	}
 	state.reload = reload.reload
 	state.createSubscription = reload.createSubscription
+	state.updateSubscription = reload.updateSubscription
+	state.deleteSubscription = reload.deleteSubscription
 	state.previewDefaultRoute = reload.previewDefaultRoute
 	state.applyDefaultRoute = reload.applyDefaultRoute
 	startGroups(ctx, registry, testLogger())

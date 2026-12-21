@@ -31,6 +31,12 @@ const (
 	// ActionSubscriptionCreate writes one [Subscription] declaration and
 	// installs the nodes it contributes.
 	ActionSubscriptionCreate = "subscription.create"
+	// ActionSubscriptionUpdate replaces the values of one declared
+	// subscription and installs the nodes the new declaration contributes.
+	ActionSubscriptionUpdate = "subscription.update"
+	// ActionSubscriptionDelete removes one declared subscription and the
+	// nodes it contributed.
+	ActionSubscriptionDelete = "subscription.delete"
 	// ActionDefaultRoutePreview reads the editable FINAL target.
 	ActionDefaultRoutePreview = "default_route.preview"
 	// ActionDefaultRouteApply retargets the FINAL rule and installs it.

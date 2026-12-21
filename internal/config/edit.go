@@ -80,6 +80,17 @@ func (e *SubscriptionConflict) Error() string {
 	return fmt.Sprintf("subscription %q already exists with a different declaration", e.Name)
 }
 
+// SubscriptionMissing reports an update to a name the configuration does not
+// declare. It is distinct from SubscriptionConflict: a create may add a line,
+// an update may only replace one that is already there.
+type SubscriptionMissing struct {
+	Name string
+}
+
+func (e *SubscriptionMissing) Error() string {
+	return fmt.Sprintf("subscription %q is not declared", e.Name)
+}
+
 // ValidateSubscriptionPatch rejects a declaration that cannot be written as a
 // single [Subscription] line and round-trip through Parse unchanged. The rules
 // are the same ones the loader applies; a value that fails them must be refused
@@ -132,7 +143,7 @@ func EditSubscription(data []byte, patch SubscriptionPatch) ([]byte, bool, error
 		if err != nil {
 			return nil, false, fmt.Errorf("line %d: %w", line.number, err)
 		}
-		if strings.EqualFold(name, "Subscription") {
+		if strings.EqualFold(name, sectionSubscription) {
 			section = i
 			break
 		}
@@ -179,6 +190,125 @@ func EditSubscription(data []byte, patch SubscriptionPatch) ([]byte, bool, error
 		return nil, false, fmt.Errorf("validate edited configuration: %w", err)
 	}
 	return updated, true, nil
+}
+
+// EditExistingSubscription returns the text with one declared [Subscription]
+// replaced. Unlike EditSubscription it never appends a line: a name the section
+// does not declare is a SubscriptionMissing, and the name itself stays the
+// identity of the line. The key's spelling, indentation and trailing comment
+// are kept, as is every other line and its position. changed=false means the
+// declaration already holds exactly these values, so the caller neither writes
+// the file nor rebuilds anything.
+func EditExistingSubscription(data []byte, patch SubscriptionPatch) ([]byte, bool, error) {
+	if err := ValidateSubscriptionPatch(patch); err != nil {
+		return nil, false, err
+	}
+	interval := patch.Interval
+	if interval == 0 {
+		interval = defaultSubscriptionInterval
+	}
+	lines := splitLines(data)
+	section, end, err := subscriptionSection(lines)
+	if err != nil {
+		return nil, false, err
+	}
+	if section < 0 {
+		return nil, false, &SubscriptionMissing{Name: patch.Name}
+	}
+	for i := section + 1; i < end; i++ {
+		text := cleanLine(lines[i].text)
+		key, value, ok := splitKeyValue(text)
+		if !ok || !strings.EqualFold(key, patch.Name) {
+			continue
+		}
+		existing, err := parseSubscription(key, value, lines[i].number)
+		if err != nil {
+			return nil, false, fmt.Errorf("line %d: %w", lines[i].number, err)
+		}
+		if existing.URL == patch.URL && existing.Interval == interval {
+			return data, false, nil
+		}
+		valueText := fmt.Sprintf("%s interval=%d", patch.URL, int64(interval/time.Second))
+		lines[i].text = replaceValue(lines[i].text, valueText)
+		updated := []byte(strings.Join(plainLines(lines), "\n"))
+		cfg, err := Parse(updated)
+		if err != nil {
+			return nil, false, fmt.Errorf("validate edited configuration: %w", err)
+		}
+		if err := cfg.Validate(); err != nil {
+			return nil, false, fmt.Errorf("validate edited configuration: %w", err)
+		}
+		return updated, true, nil
+	}
+	return nil, false, &SubscriptionMissing{Name: patch.Name}
+}
+
+// RemoveSubscription returns the text with one declared [Subscription] line
+// removed. A name the section does not declare is a SubscriptionMissing, so
+// removal never doubles as a create or an update. Every other line keeps its
+// position and content, including comments. The result is parsed and validated
+// again: a removal that would leave a configuration pointing at the vanished
+// group must not reach the file.
+func RemoveSubscription(data []byte, name string) ([]byte, error) {
+	lines := splitLines(data)
+	section, end, err := subscriptionSection(lines)
+	if err != nil {
+		return nil, err
+	}
+	if section < 0 {
+		return nil, &SubscriptionMissing{Name: name}
+	}
+	for i := section + 1; i < end; i++ {
+		key, _, ok := splitKeyValue(cleanLine(lines[i].text))
+		if !ok || !strings.EqualFold(key, name) {
+			continue
+		}
+		kept := make([]sourceLine, 0, len(lines)-1)
+		kept = append(kept, lines[:i]...)
+		kept = append(kept, lines[i+1:]...)
+		updated := []byte(strings.Join(plainLines(kept), "\n"))
+		cfg, err := Parse(updated)
+		if err != nil {
+			return nil, fmt.Errorf("validate edited configuration: %w", err)
+		}
+		if err := cfg.Validate(); err != nil {
+			return nil, fmt.Errorf("validate edited configuration: %w", err)
+		}
+		return updated, nil
+	}
+	return nil, &SubscriptionMissing{Name: name}
+}
+
+// subscriptionSection reports the index of the [Subscription] header and the
+// first line after its section, or -1 when the file declares none. It is the
+// one place a subscription edit finds its section, so replacement and removal
+// agree on where the section starts and ends.
+func subscriptionSection(lines []sourceLine) (int, int, error) {
+	for i, line := range lines {
+		text := cleanLine(line.text)
+		if !strings.HasPrefix(text, "[") {
+			continue
+		}
+		name, err := parseSectionHeader(text)
+		if err != nil {
+			return 0, 0, fmt.Errorf("line %d: %w", line.number, err)
+		}
+		if !strings.EqualFold(name, sectionSubscription) {
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			t := cleanLine(lines[j].text)
+			if !strings.HasPrefix(t, "[") {
+				continue
+			}
+			if _, err := parseSectionHeader(t); err != nil {
+				return 0, 0, fmt.Errorf("line %d: %w", lines[j].number, err)
+			}
+			return i, j, nil
+		}
+		return i, len(lines), nil
+	}
+	return -1, 0, nil
 }
 
 // CheckFileVersion reports whether path still holds expected bytes. A create

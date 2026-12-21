@@ -8639,9 +8639,93 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **修复**：`rules.shown_count` 与同类 `subscription.skipped.shown_count` 改用 `app.staticTexts[...]` 精确查询（与本文件既有 staticTexts label 断言写法一致），不加 label/value 兜底逻辑，符合代码精简原则（失效代码修对或移除，不层层 fallback）。
 - **验证**：见提交记录；UI 用例本机无 Xcode 未执行，推送后 CI 实跑确认。
 
+## F10 第 1 小步 — 订阅更新后端接口（Go，2026-12-21）
+
+- **基线与续跑**：本地 HEAD `31cb872`（CI #61 修复，已在 F09 之上；简报所写基线 `63339b7` 已被此提交取代），其余要求不变。接手时已有 10 个 Go 文件的未提交改动（约 +269/−15）、新增 `internal/config/subscription_update_test.go` 与未跟踪简报，DEVLOG 无本步记录、未实跑、未提交。先逐项 `git diff` 核对，保留全部可用实现，只补齐缺口：修正一处错误夹具、补 API 传输层与 core 组装级用例、写本记录并提交。工作树另有 3 个 Swift/UI 文件未提交改动（CI #61 后续的可访问性合并尝试），与本步无关：未回退、未修改、未纳入本步提交（其后已单独提交为 `e441e31`）。
+- **完成内容**：
+  - 传输层：`PUT /v1/subscriptions/{name}`（`internal/api/server.go` 的 `only(http.MethodPut, ...)`）、`SubscriptionUpdateRequest{url, interval_seconds}`、`handleSubscriptionUpdate`、`ActionSubscriptionUpdate`、`Provider.UpdateSubscription`。`decodeBody` 拒绝未知字段（含试图改名的 `name`），路径段是唯一身份，`%2F` 名由 mux 解码；成功与无变化均 200，审计 detail 分别为 `<name>: updated` / `<name>: unchanged`，URL 不进审计环。
+  - config 层：`SubscriptionMissing` 与 `EditExistingSubscription` —— 只替换已声明行，用 `replaceValue` 保留键的拼写、缩进、尾注释及所有其它行与行序；`changed=false` 原字节返回；改后用 `Parse`+`Validate` 回验；间隔走与创建同一个 `ValidateSubscriptionPatch`。`EditSubscription` 未改，同名不同值创建仍是 `SubscriptionConflict`。
+  - 提交流程：`cmd/melonarc-core/reload.go` 抽出 `subscriptionWrite` + `applySubscriptionWrite`，`createSubscription` 与 `updateSubscription` 共用同一提交段（`Fork`→`Import`→编译重建→`CheckFileVersion`→`ReplaceFile`→`Adopt`→`commitLocked`→失败时 `ReplaceFile` 回退→`Disown`/日志/history），创建行为不变。`updateSubscription` 把 `SubscriptionMissing` 映射为 404 `unknown_subscription`，其余错误沿用创建同族（`invalid_subscription` / `subscription_import_failed` / `config_changed` / `config_not_written` / `subscription_apply_failed`）。`main.go`、`state.go`、`reload_test.go` 负责接线。
+  - 补齐测试：`internal/api/subscription_update_test.go` 4 项（成功/无变化/转义名、4 类错误码、6 类坏请求含改名、405+401 与 `Allow: PUT`）；`cmd/melonarc-core/subscription_update_test.go` 4 项（新地址后节点替换 + 无变化不重写不重装 + 404、非法补丁保留原文件原节点、并发手改触发 `config_changed` 保留旧节点旧文件与旧 manager 状态、源不可达时仅改间隔）；修正 `internal/config/subscription_update_test.go` 的 `KeepsTheKeyAndIndent` 夹具（原缺 `[Rule]` 段使 `cfg.Validate()` 失败，是夹具错而非实现错，用例形状未改）。
+- **关键决策及理由**：
+  - 选 PUT 而非 PATCH：路径即身份、请求体是整份声明值（`url` 必给，省略 `interval_seconds` 取六小时默认），语义是整体替换而非局部打补丁；复用现有 `only`/`decodeBody`/`writeProviderError`/`s.record` 的写入风格，405 与 `Allow` 由 `onlyMethods` 统一产出，不新增动词或错误形状。
+  - 不扩展 `EditSubscription`：创建语义（追加行、同名不同值冲突）由原函数单独守住，更新只走 `EditExistingSubscription`，两条规则不互相兜底。`changed=false` 在 reloader 里提前返回 `subscriptionView`，连 `Fork`/`Import`/文件写都不发生。
+  - 复用而非复制提交段：`subscriptionWrite` 只带 `name`/`original`/`updated`/`verb`/`action`；`applySubscriptionWrite` 是唯一提交点，因此 `config_changed`、`ReplaceFile` 回退、`Adopt` 与 `commitLocked` 的先后次序对创建/更新严格一致，日志与 history 仅按 `verb`/`action` 换词。S2 删除只需备好另一种 `updated` 文本并复用同一函数。
+  - 仅改间隔仍走 `Import`，不新开「免拉取」分支：`subscription.Manager.resolve` 只在 URL 变化或到期时取网络，正常情况零额外请求；源暂时不可达也不会因拉取失败而回滚（上次结果/缓存回退是既有 reload/refresh 语义）。用组装级用例 `TestUpdateSubscriptionIntervalOnlyWithAnUnreachableSource` 覆盖取舍：关闭源后仅改间隔仍 200、抓取计数保持 1、文件与节点一致、审计记为 updated。不为此叠一层特例或新的兜底分支。
+  - 失败语义覆盖：非法补丁（校验失败）与并发手改（`config_changed`）两个组装级用例分别证明「原文件逐字节不变、旧节点与旧 manager 状态仍在」；`Import` 真失败由共用流程以 `subscription_import_failed` 拒绝，此时尚未写文件、未 `Adopt`、未换路由。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/go/bin/go build ./...`、`go vet ./...`、`go test ./... -count=1`：全过（17 个有测试包 + 4 个无测试包，退出码 0）。
+  - `go test ./... -count=1 -v`：**1494 / 1473 过 / 21 跳 / 0 败**；基线 1456/1435/21/0，净增 38 条目（config 17 / api 14 / core 7，含子用例），21 条固定跳过名单逐项一致。
+  - `gofmt -l .` 无输出；`git diff --check` 干净；`LICENSE`、`go.mod` 未改，GPL-3.0-only 不变；改动文件命名红线 grep（非开源商业产品名，含产品名子串的普通词）零命中。
+  - 一次满负载 `-v` 跑出现 `internal/subscription` 的 `TestRefreshNowReportsSourceTimeout` 失败（50ms 客户端超时用例，`Client.Timeout exceeded while awaiting headers`）；该包本步未改，单跑通过，重跑 `-v` 干净通过，记为既有环境敏感用例，不声称与本步有关。
+  - 未跑 Swift/Xcode/CI、前端测试、`-race`、参考互通装置（21 条固定跳过不变）。本步不涉及 macOS 原生壳。
+- **遗留与下一步**：下一步 S2 做后端删除接口（引用列出并阻止，D3 默认），S3/S4 不提前做。已知取舍：① 已声明名字的 manager 状态带上次结果与缓存，改成不可达新地址时 `Import` 可能以旧节点成功返回（写新 URL、旧节点仍在），与 create 新名字无缓存必拒不同，属既有 reload/refresh 回退语义，若要收紧应改管理器而不是在提交流程加兜底；② 未到期时 `resolve` 不刷新 `st.entry`，仅改间隔后 manager 的计划项要等下一次到期刷新才按新间隔推进，与普通 reload 手改间隔一致，本步未改 `internal/subscription`；③ 上述 3 个 Swift/UI 文件已由 CI #62 修复提交 `e441e31` 收尾并推送，CI #63 五 job 全绿，F09 正式关闭；本步提交在其之上。未推送、不建标签、不发布。
+- **扩展点**：`applySubscriptionWrite` + `subscriptionWrite` 是更新/删除共用的唯一提交流程，`unknown_subscription`/`config_changed`/`subscription_import_failed`/`subscription_apply_failed` 是共用错误码族，S2 只需加对应 `ActionSubscriptionDelete` 与删除后的错误策略；`Provider.UpdateSubscription` 与 `daemonState`/`reloader` 的注入点按同一形状扩展，`EditExistingSubscription` 与 `EditSubscription` 分别只管替换/追加。`PUT /v1/subscriptions/{name}` 的稳定路由与 `Allow: PUT` 是壳侧 S3 客户端的接入点；面板数量与协议清单未写死。
+- **提交范围**：`cmd/melonarc-core/main.go`、`reload.go`、`reload_test.go`、`state.go`、`subscription_update_test.go`，`internal/api/audit.go`、`server.go`、`server_test.go`、`subscriptions.go`、`views.go`、`subscription_update_test.go`，`internal/config/edit.go`、`subscription_update_test.go` 与本记录。简报 `.b49-s3-f10-s1-brief.md` 提交前删除，不进仓库；只本地提交、不推送。
+
 ## CI #62 修复 — shown_count 重复可访问性元素（2026-12-21）
 
 - **失败定位**：CI #62 同一用例第二轮失败，第 384 行 `Multiple matching elements found for "rules.shown_count" StaticText`；单元测试 141 个 0 失败，UI 测试 10 个 4 跳过 1 失败。核查产品源码：`rules.shown_count` 标识全仓只挂一处（`RulesView` 页眉一个 `Text`），`RulesView` 只在 `RootView.panelContent` 实例化一次，主窗口是单例 `Window` 而非 `WindowGroup`——产品层没有重复渲染或重复挂标识。重复来自 macOS 上裸 `Text` 的可访问性表示：同一文本暴露多个带相同标识的 staticText 元素，`staticTexts[标识]` 因此多重命中，VoiceOver 也会重复播报。
 - **修复（根源去除，不加 fallback）**：`rules.shown_count` 与同类 `subscription.skipped.shown_count` 两个页眉文本改为单个合并可访问性元素（`accessibilityElement(children: .ignore)` + 显式 `accessibilityLabel` 为同一文案 + 原标识），文本抽为 `shownCountText` 计算属性供显示与 label 共用，避免两份格式化代码漂移。测试侧两处查询回到本文件既有的 `element(_:in:)` 辅助（`descendants(matching: .any)` + 标识），断言合并后唯一元素的 label 内容；没有用 `firstMatch` 糊弄多重命中，也没有加 label/value 兜底分支。
 - **验证**：`check-project.py` 174 对象通过；`check-strings.py` 328 键 / 226 字面引用 / 2 语言通过；改动三文件 `swiftc -parse` 通过；Linux harness 107 项 / 106 过 / 1 败，与基线一致（唯一失败为已知 Linux Foundation 差异）；`git diff --check` 干净；改动文件命名红线 grep 零命中。本机无 Xcode，UI 用例未真机执行，推送后由 CI 实跑确认合并元素后标识唯一且 label 含分页文案。
 - **提交范围**：`PanelViews.swift`、`PanelDetailView.swift`、`PanelNavigationUITests.swift` 与本记录；工作树中 F10 S1 的未提交 Go 改动未触碰、不在本提交内。只本地提交、不推送，等用户确认后推送并查 CI。
+
+## F10 第 2 小步 — 订阅删除后端接口（Go，2026-12-21）
+
+- **基线**：本地 HEAD `e0e4763`（F10 S1 订阅更新后端接口，已本地提交、未推送），工作树除本简报干净；Go 基线 1494/1473 过/21 跳/0 败。简报 `.b49-s3-f10-s2-brief.md` 提交前删除。只做后端：未碰 Swift/UI、`.github/workflows/ci.yml`、键盘用例、`docs/` 与 `spikes/`；`LICENSE`、`go.mod` 未改，GPL-3.0-only 不变。
+- **完成内容**：
+  - 传输层：`DELETE /v1/subscriptions/{name}` 与既有 PUT 共用同一条 mux 路径，经 `onlyMethods` 分发，`Allow: PUT, DELETE`；`handleSubscriptionDelete` 无请求体、路径段是唯一身份（`%2F` 名由 mux 解码），审计 `ActionSubscriptionDelete` 的 detail 只有 `<name>: deleted` 或失败原因，声明地址不进审计环。
+  - 错误形状：`api.SubscriptionDeleteView{subscription,nodes}` 是成功应答；`api.SubscriptionReference{kind,name,target}` 是被引用阻止时的引用方。新增 `ConflictWithReferences`、`RequestError.References` 与 `errorView.references`（`omitempty`），`writeError` 用可变参数承载引用，`writeProviderError` 透传；其它错误码/状态一字未改。
+  - D3 默认落地：`cmd/melonarc-core/subscription_delete.go` 从**编译后配置快照**判定引用——`policy.Registry.Groups()` 的 `Members()` 与 `rules.Program.Rules()` 的 `Target`，订阅拥有的名字取 `registry.Group(name).Members()`（组名 + 实际导入节点，不用前缀猜）。有引用即 409 `subscription_in_use`，响应列出引用方，`message` 给出总数；列表上限 `maxReportedReferences=8`，顺序为组名序后规则优先级序。无引用才准备新文本。
+  - config 层：`RemoveSubscription` 只删 `[Subscription]` 中已声明的一行，保留段头、其它行、行序与注释，未知名字返回 `*SubscriptionMissing`，改后 `Parse`+`Validate` 回验（悬空目标会被拒）；抽出 `subscriptionSection` 作为「替换/删除」共用的唯一定位函数，`EditExistingSubscription` 改走它，创建语义仍由 `EditSubscription` 独占。
+  - 应用语义：`deleteSubscription` 只做「先查声明与引用 → `RemoveSubscription` 备文本 → `applySubscriptionWrite`」，提交段（`Fork`→`Import`→编译重建→`CheckFileVersion`→`ReplaceFile`→`Adopt`→`commitLocked`→失败时 `ReplaceFile` 回退→日志/history）完全复用 S1，仅用 `subscriptionWrite{verb:"deleted", action:"delete"}` 换词；`r.beforeCommit` 钩子扩展到该共用流程，供组装级用例在提交窗口放并发手改，不新增专用开关。
+  - manager 收敛：`internal/subscription.Manager.Import` 在**成功**后调用 `retain` 剪掉配置已不再声明的名字，因此删除时 `Adopt` 装入的是已清空的 fork，刷新循环不再为删掉的名字继续抓取；失败路径不剪，既有「上次结果/缓存回退」语义不变。`state.go`/`main.go`/`reload_test.go` 补齐 `deleteSubscription` 注入点。
+  - 测试：`internal/config/subscription_delete_test.go` 3 项（正常删除逐行对照、3 类未知名字、被引用文本拒写）；`internal/api/subscription_delete_test.go` 3 项（成功与转义名/审计无地址、5 类错误码含引用列表、405+Allow 与 401 与空名）；`cmd/melonarc-core/subscription_delete_test.go` 3 项（删除后文件/节点/组/manager/列表全清且二次删除 404、被组与规则引用时结构化列表且原文件原状态不变、并发手改 `config_changed` 保留旧状态）；同步 S1 的 `TestSubscriptionUpdateRejectsOtherMethods` 断言为 `Allow: PUT, DELETE`（用例形状未改）。
+- **关键决策及理由**：
+  - 引用判定以编译态为唯一真相：运行中的 `registry`/`program` 已经是「文件 + 订阅导入节点」合并后的实际路由图，比在文件文本里搜订阅名或按 `name/` 前缀猜节点名可靠；`registry.Group(name).Members()` 是导入节点名的权威来源。主配置在 `Load` 时先 `Validate` 再 `Import`，所以导入节点名本来不能出现在文件声明的目标里；把节点纳入 owned 集合仍是为让判定跟随编译图而非假设。只列**直接**引用：间接情形（规则指向某个引用订阅的组）必然同时存在该组的一条直接成员引用，因此仍会被拦下且引用方有名可报。
+  - 结构化引用放在错误响应而不是塞进 `message`：`subscription_in_use` 是壳侧要展示「先改这些地方」的稳定码，`{kind,name,target}` 可直接解码并按组/规则分组；`kind` 与 `target` 给后续引用类型与节点级引用留了扩展位。上限 8 且总数进 `message`，避免一个规则集里上万条同目标规则撑爆错误体；这是列表预算，不是新的兜底分支。
+  - 先查引用再备文本：若反过来先删行让 `Validate` 报错，客户端只会拿到自由文本校验错误。`RemoveSubscription` 的 `Validate` 回验仍保留为第二道防线（防止编译态与文件不一致时写出不可加载的配置），但没有为被引用情形叠加特例或新错误码族。
+  - PUT/DELETE 同路径分发而非新开路由：与 `/v1/subscriptions` 上 GET/POST 共存的写法一致，`onlyMethods` 统一产出 405 与 `Allow`，含斜杠的名字仍只有一处解码点。DELETE 无 body，因此只 `drainBody` 而不复用 `decodeBody`。
+  - manager 剪枝放在 `Import` 成功末尾而非删除流程末尾：`Adopt` 的既有注释要求「manager 与文件描述同一批订阅」，`Fork` 会复制全部旧状态，若在提交后再单独清一次就出现刷新循环可读到旧状态的窗口。放在 `Import` 里同时修好手改删订阅的 reload 残留；失败时不剪，不破坏保留上次结果的约定。
+  - 复用而不复制提交段：`subscriptionWrite` 已经是声明写入的共用形状，删除只需另一种 `updated` 文本；失败回退、`config_changed`、`Adopt` 与 `commitLocked` 的先后次序因此对创建/更新/删除严格一致。成功应答的 `nodes` 取删除前编译组的成员数，壳侧无需再查一次列表就能说明消失了几个节点。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/go/bin/go build ./...`、`go vet ./...`、`go test ./... -count=1`：全过（17 个有测试包 + 4 个无测试包，退出码 0）；`GOOS=windows go build ./cmd/... ./internal/...` 通过。
+  - `go test ./... -count=1 -v`：**1511 / 1490 过 / 21 跳 / 0 败**；较基线 1494/1473/21/0 净增 17 条目（config 6 / api 8 / core 3，含子用例），21 条固定跳过名单逐项一致。
+  - `gofmt -l .` 无输出；`git diff --check` 干净；改动文件及新增行命名红线 grep（非开源商业产品名，含产品名子串的普通词）零命中；`LICENSE`、`go.mod` 未改，GPL-3.0-only 不变。
+  - 未跑 Swift/Xcode/CI、前端测试、`-race`、参考互通装置（21 条固定跳过不变）。本步不涉及 macOS 原生壳。
+- **遗留与下一步**：下一步 S3 做 Swift 模型/客户端（DELETE 路径构造器、`SubscriptionDeleteView` 与 `subscription_in_use` 的 `references` 解码、错误映射），S4 做 UI 编辑/移除入口 + UI 用例 + F10 汇总；不提前做。已知取舍：① `references` 最多 8 条、总数只在 `message`，壳侧若要分页需扩展错误体；② 删除后保留空的 `[Subscription]` 段头与空行，不重排文件；③ data-dir 下上次成功 body 的缓存文件仍在磁盘，manager 状态已清，重新声明同名时按既有 `resolve` 规则复用或抓取；④ 只列直接引用；⑤ 编译态与文件不一致时，`RemoveSubscription` 的 `Validate` 回验可能给出 `invalid_subscription`，属共用流程的同族错误；⑥ 本步无 Swift 改动，S3/S4 的真机行为只能由推送后 macOS CI 实跑。未推送、未建标签、未发布。
+- **扩展点**：`DELETE /v1/subscriptions/{name}` 与 `Allow: PUT, DELETE` 是 S3 客户端的稳定路由与动词发现点；`api.SubscriptionDeleteView`、`api.SubscriptionReference` 是 S3 解码形状，`RequestError.References` + `writeError(..., references...)` 是错误响应唯一扩展入口，后续任何「被 X 阻止」的错误都只需挂 `References`；`subscriptionWrite` + `applySubscriptionWrite` 仍是三种声明写入的唯一提交流程，`r.beforeCommit` 是提交窗口唯一测试钩子；`subscriptionSection` 是 `[Subscription]` 段唯一定位，`EditSubscription`/`EditExistingSubscription`/`RemoveSubscription` 分别只管追加/替换/删除；`Manager.retain` 是 manager 与文件一致性唯一收敛点；`subscriptionOwnedNames`/`subscriptionReferences` 与 `maxReportedReferences` 是引用判定与列表预算的唯一定义，新增引用类型只需扩 `subscriptionReferences` 的遍历来源。面板数量与协议清单未写死。
+- **提交范围**：`cmd/melonarc-core/main.go`、`reload.go`、`reload_test.go`、`state.go`、`subscription_delete.go`、`subscription_delete_test.go`，`internal/api/audit.go`、`server.go`、`server_test.go`、`subscriptions.go`、`views.go`、`write.go`、`subscription_update_test.go`、`subscription_delete_test.go`，`internal/config/edit.go`、`subscription_delete_test.go`，`internal/subscription/subscription.go` 与本记录。简报 `.b49-s3-f10-s2-brief.md` 未进仓库：本机安全策略拦截了删除命令，故提交时显式列出暂存路径把它排除，文件仍以未跟踪状态留在工作树，需手工清理；只本地提交、不推送。
+
+## F10 第 3 小步 — 订阅更新/删除 Swift 模型与客户端（macOS 壳，2026-12-21）
+
+- **基线**：本地 HEAD `392dce1`（F10 S2，已本地提交、未推送），工作树除简报 `.b49-s3-f10-s3-brief.md` 干净；Go 基线 1511/1490 过/21 跳/0 败（本步无 Go 改动，未重跑）；Linux Swift harness 107 项/106 过/1 败；`check-project.py` 174 对象 / 33 应用源 / 31 测试源 / 1 UI 测试源；`check-strings.py` 328 键 / 226 字面引用 / 2 语言。只做模型/客户端：未碰 Go、`.github/workflows/ci.yml`、键盘用例、`docs/`、`spikes/`、`LICENSE`、`go.mod`（GPL-3.0-only 不变），无新依赖，仍走 Foundation 的 URLSession/Codable 既有链路。
+- **完成内容**：
+  - 路径：`APIEndpoint.subscription(_:)` 作为订阅单体路径唯一构造器，PUT 与 DELETE 共用；`subscriptionRefresh`/`subscriptionSkipped` 改为由它拼接，名字转义仍只有 `escapedSegment` 一处。`Method` 增 `put`/`delete` 两个动词，`APIClient.updateSubscription(_:request:)`（PUT，返回 `SubscriptionView`）与 `deleteSubscription(_:)`（DELETE，返回 `SubscriptionDeleteView`）复用 `send` 与既有写操作同样的 `timeout: 35`；令牌读取、专用会话、无代理/无缓存配置、拒重定向、401/403 与状态分支、编解码策略一字未改。
+  - 模型（`APIModels.swift`）：`SubscriptionUpdateRequest`（Encodable，只有 `url` 与可选 `intervalSeconds`，靠既有 `.convertToSnakeCase` 得到 `interval_seconds`，名字只在路径）、`SubscriptionDeleteView`（`subscription` + `nodes`）、`SubscriptionReference`（`kind`/`name`/`target`，Decodable+Equatable+Identifiable，`id` 由三者拼成）。
+  - 错误体：`APIErrorEnvelope.Body.references` 为可选 `[SubscriptionReference]?`；`APIError.api` 的关联载荷增加带默认值的 `references: [SubscriptionReference] = []`，并加统一访问器 `APIError.references`。错误体→`APIError` 的映射抽成纯函数 `APIErrorEnvelope.apiError(status:)`，`send` 的错误分支改为一行调用它，`code`/`detail` 的文案映射保持原样。
+  - 本地化：`error.subscription_in_use`、`error.subscription_import_failed`、`error.subscription_apply_failed` 三个新键 en/zh-Hans 成对、`state: translated`，并登记到 `check-strings.py` 的 `RUNTIME_FAMILIES` 与 `LocalizationTests` 的目录双语断言。核对 `error.unknown_subscription`、`error.invalid_subscription`、`error.config_changed`、`error.config_not_written` 已在 catalog 与运行时家族覆盖，未重复造键；`Localization.errorText` 的 `error.<code>` 链路不变。
+  - 测试：`APIModelsTests` 增 8 项纯 Foundation 用例——单体路径斜杠/空格转义及 refresh/skipped 复用、更新请求字段名与省略间隔、删除应答、references 错误体解码与映射、旧核心无 references 照常解码且 `detail` 逐字不变、写操作错误码族 `code` 稳定、非 api 错误的 references 访问器为空。
+- **关键决策及理由**：
+  - 用带默认值的枚举关联载荷扩 `.api`，而不是新增错误 case 或改所有调用点：既有 10 余处 `APIError.api(code, status, message)` 构造（含 UI、`PanelModels`、既有测试）无需改动，`Equatable` 仍自动合成；`code`/`detail` 两处 switch 只补一个 `_` 模式，文案映射零回归。
+  - 映射放在 `APIErrorEnvelope.apiError(status:)` 而非留在 `send` 内联：HTTP 状态来自响应、引用列表来自错误体，一个纯函数即可被 Linux harness 直接覆盖「解码 + 映射」，无需网络夹具；`send` 只把错误构造换成这一次调用，传输语义未变。
+  - 旧核心兼容只用 Codable 的可选字段：`references` 缺失即 `nil`，映射时作为空载荷交给统一访问器；没有探测请求、没有第二形状解码、没有按版本分流的兜底分支。`APIError.references` 的 `default` 是全枚举访问器给非 api 情形的空值，不是旧核心分支。
+  - PUT 请求体不含 `name`：路径是唯一身份，与 `decodeBody` 拒绝未知字段的契约一致；`intervalSeconds == nil` 由合成 Encodable 的 `encodeIfPresent` 省略该键，让核心选六小时默认值，与 `SubscriptionCreateRequest` 的可选编码写法一致。
+  - 文案按运行时家族补键而非给 UI 写死句子：新增错误码进 `error.*` 家族后由 `Localization.errorText` 统一消费，`check-strings.py` 保证双语与占位符一致；S4 只需展示 `APIError.references`，不必再扩文案映射。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - 改动四个 Swift 文件 `~/sdks/swift/usr/bin/swiftc -swift-version 5 -parse` 全过；`check-project.py` 通过（174 对象 / 33 应用源 / 31 测试源 / 1 UI 测试源，与基线一致，未新增文件）。
+  - `check-strings.py` 通过：**331 键 / 226 字面引用 / 2 语言**（较 328 键净增 3 键，字面引用数不变）；`Localizable.xcstrings` JSON 解析 331 键，门禁对每键的 en/zh-Hans `translated` 与占位符一致性全过。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：**115 项 / 114 过 / 1 败**，较 107/106/1 基线净增 8 项且日志逐项确认全部 passed；唯一失败仍是 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`（"the budget never expired"）的已知 Linux Foundation 行为差异，非产品 bug，`run.sh` 因该失败退出码 1。`LocalizationTests` 的目录双语断言亦在本 harness 实跑通过。
+  - `git diff --check` 干净；改动文件与新增行命名红线 grep（非开源商业产品名，含产品名子串的普通词）零命中；`LICENSE`、`go.mod` 未改，GPL-3.0-only 不变。
+  - 未跑：Go 构建/vet/测试（本步无 Go 改动，1511/1490/21/0 基线沿用）、Xcode/xcodebuild/XCUITest/macOS CI、前端测试、`-race`、参考互通装置。本机无 Xcode/SwiftUI，`updateSubscription`/`deleteSubscription` 的真机网络往返（URLSession 动词、Bearer 头、超时）与 UI 接线未真机验证，只有静态 parse 与 Linux harness 的编解码/映射用例覆盖。
+- **遗留与下一步**：下一步 S4 做 UI 编辑/移除入口、引用列表展示、UI 用例与 F10 汇总，本步不提前做。已知取舍：① `references` 最多 8 条、总数只在 `message`（S2 口径），壳侧若要分页需扩展错误体；② PUT 成功与无变化均 200 返回同一 `SubscriptionView` 形状，界面区分要靠列表刷新；③ `SubscriptionDeleteView.nodes` 是删除前编译组的成员数，不等同于当前列表行数；④ `SubscriptionReference.id` 由 `kind|name|target` 拼成，若将来同一引用方重复出现需核心给稳定 id；⑤ `errorText` 的未知码兜底是既有 `error.unknown` 家族，本步未动。未推送、不建标签、不发布。
+- **扩展点**：`APIEndpoint.subscription(_:)` 是单体路径唯一构造点，新增针对某条订阅声明的动词只需在此加尾段；`Method` 的动词枚举与 `send` 是唯一传输入口；`SubscriptionUpdateRequest`/`SubscriptionDeleteView`/`SubscriptionReference` 是 S4 编辑表单、删除回执与「先改这些地方」列表的稳定接入形状；`APIError.references` 与 `APIErrorEnvelope.apiError(status:)` 是错误引用载荷的唯一出口，`SubscriptionReference: Identifiable` 直接可进 SwiftUI 列表；`error.*` 运行时家族 + `RUNTIME_FAMILIES` 是新增错误码的唯一登记点。面板数量与协议清单未写死。
+- **提交范围**：`apps/macos/MelonARC/Services/APIClient.swift`、`APIModels.swift`，`apps/macos/MelonARC/Resources/Localizable.xcstrings`，`apps/macos/MelonARCTests/APIModelsTests.swift`、`LocalizationTests.swift`，`apps/macos/scripts/check-strings.py` 与本记录，共 7 个文件。简报 `.b49-s3-f10-s3-brief.md` **未进仓库但删除失败**：提交前 `rm` 被本机安全策略拦截（钩子进程内存不足退出，命令未执行），故按简报预案显式列出暂存路径把它排除，文件仍以未跟踪状态留在工作树，需手工清理；只本地提交、不推送。
+
+## B49-2 第 2 项关闭补记 — U01 键盘步进转阶段 4 手测（GPT 决策 A，2026-12-21）
+
+2026-12-21 · B49-2 第 2 项按方案 A 关闭开发验收。CI #63（远端 b8c0219）五个作业成功，两个 macOS 作业均通过订阅表单几何、鼠标连续递增 360 → 365 → 370、Esc 取消及点击保存和回车校验后名称框回焦检查。U01 独立键盘步进用例尚未编写，未计入跳过数。主线未受此项阻塞。本轮不修改工作流。阶段 4 在候选包上核验 Tab 可达、↑ 和 ↓ 单步调节 360 → 365 → 360、焦点进出与 Esc 取消，按系统保存证据。实测前保持待验，实测通过后标明 CI 仍未覆盖。
+
+- **关闭条件**：第 2 项开发验收按现有证据关闭；U01 键盘子项转阶段 4 发布前手测（步骤与证据表见 `docs/pre-release-checklist.md`「U01 键盘步进手测」节，macOS 13.x/15/26 待验）。手测通过后登记为「手测通过，CI 未覆盖」；失败（排除环境后不可达/焦点被困/无可见焦点/单步读数不符）重新打开相应问题修复复测；受阻保留待验并记原因。
+- **重新评估 B（键盘自动化）的触发条件**：F10 复用或改动间隔步进器、焦点绑定或 Tab 顺序时，先用新构建复测；同一路径出现回归，或多个键盘用例能共用稳定环境（如 U02 侧栏测试也需要键盘环境）时，提前评估自动化。F10 后端或模型工作本身不触发。
+- **本轮范围**：不改产品、`ci.yml`、runner 全局设置，不新增跳过用例。决策单：用户 2026-12-21 转交的 GPT 决策（CI #63 更新版）。

@@ -273,6 +273,8 @@ func run(args []string) error {
 	}
 	state.reload = subReloader.reload
 	state.createSubscription = subReloader.createSubscription
+	state.updateSubscription = subReloader.updateSubscription
+	state.deleteSubscription = subReloader.deleteSubscription
 	state.previewDefaultRoute = subReloader.previewDefaultRoute
 	state.applyDefaultRoute = subReloader.applyDefaultRoute
 

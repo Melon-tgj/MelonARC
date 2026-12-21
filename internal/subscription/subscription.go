@@ -147,6 +147,7 @@ func (m *Manager) Adopt(fork *Manager) {
 // scheduled refreshes talk to the network.
 func (m *Manager) Import(ctx context.Context, cfg *config.Config) error {
 	if len(cfg.Subscriptions) == 0 {
+		m.retain(cfg)
 		return nil
 	}
 	// The fetches are independent and each one is bounded by the client's
@@ -183,7 +184,30 @@ func (m *Manager) Import(ctx context.Context, cfg *config.Config) error {
 	if len(issues) > 0 {
 		return errors.Join(issues...)
 	}
-	return cfg.MergeSubscriptions(nodes)
+	if err := cfg.MergeSubscriptions(nodes); err != nil {
+		return err
+	}
+	m.retain(cfg)
+	return nil
+}
+
+// retain drops the last result of every subscription the configuration no
+// longer declares. It runs only after a successful import, so a refresh that
+// failed keeps its previous state; adopting a fork then leaves the manager
+// describing exactly the declarations in force, and the refresh loop no longer
+// wakes for a name that was removed.
+func (m *Manager) retain(cfg *config.Config) {
+	declared := make(map[string]bool, len(cfg.Subscriptions))
+	for _, sub := range cfg.Subscriptions {
+		declared[sub.Name] = true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for name := range m.state {
+		if !declared[name] {
+			delete(m.state, name)
+		}
+	}
 }
 
 // resolve returns a subscription's nodes, fetching it only when it is due.

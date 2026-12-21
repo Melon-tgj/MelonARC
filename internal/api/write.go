@@ -33,6 +33,10 @@ type RequestError struct {
 	Status  int
 	Code    string
 	Message string
+	// References names the parts of the compiled configuration that refused a
+	// write. It is the only error detail with a shape of its own; a client that
+	// only shows Message still says why the request was refused.
+	References []SubscriptionReference
 }
 
 // Error implements error.
@@ -54,6 +58,16 @@ func Conflict(code, message string) *RequestError {
 	return &RequestError{Status: http.StatusConflict, Code: code, Message: message}
 }
 
+// ConflictWithReferences reports a valid request that the daemon cannot carry
+// out because the compiled configuration still points at its target. The
+// references reach the client in the error response, alongside the ordinary
+// code and message.
+func ConflictWithReferences(code, message string, references []SubscriptionReference) *RequestError {
+	return &RequestError{
+		Status: http.StatusConflict, Code: code, Message: message, References: references,
+	}
+}
+
 // Unprocessable reports input that was understood and rejected, such as a
 // configuration that does not validate.
 func Unprocessable(code, message string) *RequestError {
@@ -65,7 +79,7 @@ func Unprocessable(code, message string) *RequestError {
 func writeProviderError(w http.ResponseWriter, err error) {
 	var re *RequestError
 	if errors.As(err, &re) && re.Status != 0 && re.Code != "" {
-		writeError(w, re.Status, re.Code, re.Message)
+		writeError(w, re.Status, re.Code, re.Message, re.References...)
 		return
 	}
 	writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
