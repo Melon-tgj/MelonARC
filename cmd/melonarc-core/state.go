@@ -330,6 +330,7 @@ func (s *daemonState) Policies(context.Context) []api.PolicyView {
 			Name:         st.Name,
 			Type:         string(st.Kind),
 			Active:       st.Active,
+			CanSelect:    st.Kind.CanSelect(),
 			AllUnhealthy: st.AllUnhealthy,
 			Members:      make([]api.MemberView, 0, len(st.Members)),
 		}

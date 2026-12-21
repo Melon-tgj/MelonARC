@@ -101,6 +101,7 @@ RUNTIME_FAMILIES = [
     "error.config_changed",
     "error.subscription_conflict",
     "error.invalid_subscription",
+    "error.not_selectable",
     "system_proxy.state.off",
     "system_proxy.state.configured",
     "system_proxy.state.pending_restart",

@@ -193,6 +193,42 @@ struct PolicyView: Decodable, Equatable, Identifiable {
     let healthyMembers: Int
     let allUnhealthy: Bool
     let members: [Member]
+    /// Optional capability bit from the core. Missing means an old core that does
+    /// not report it; selection falls back to the recognized manual type only.
+    let canSelect: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, type, active, healthyMembers, allUnhealthy, members, canSelect
+    }
+
+    init(
+        name: String,
+        type: String,
+        active: String,
+        healthyMembers: Int,
+        allUnhealthy: Bool,
+        members: [Member],
+        canSelect: Bool? = nil
+    ) {
+        self.name = name
+        self.type = type
+        self.active = active
+        self.healthyMembers = healthyMembers
+        self.allUnhealthy = allUnhealthy
+        self.members = members
+        self.canSelect = canSelect
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        type = try container.decode(String.self, forKey: .type)
+        active = try container.decode(String.self, forKey: .active)
+        healthyMembers = try container.decode(Int.self, forKey: .healthyMembers)
+        allUnhealthy = try container.decode(Bool.self, forKey: .allUnhealthy)
+        members = try container.decode([Member].self, forKey: .members)
+        canSelect = try container.decodeIfPresent(Bool.self, forKey: .canSelect)
+    }
 
     var id: String { name }
 
@@ -200,6 +236,18 @@ struct PolicyView: Decodable, Equatable, Identifiable {
     var uncheckedMembers: Int { members.count - checkedMembers }
     var availableMembers: Int { members.filter { $0.probeState == .available }.count }
     var failedMembers: Int { members.filter { $0.probeState == .failed }.count }
+
+    /// Whether this client may offer a manual selection action for the group.
+    /// The core capability bit wins; when absent (old core) only a recognized
+    /// select group is treated as manually selectable, unknown types stay read-only.
+    var supportsManualSelection: Bool {
+        if let canSelect { return canSelect }
+        return type.caseInsensitiveCompare("select") == .orderedSame
+    }
+
+    static func shouldRefreshAfterSelectionErrorCode(_ code: String) -> Bool {
+        code == "not_selectable"
+    }
 }
 
 /// One page of `GET /v1/rules`.
@@ -257,6 +305,151 @@ struct SubscriptionSkippedView: Decodable, Equatable {
     let offset: Int
     let limit: Int
     let skipped: [SubscriptionSkippedEntryView]
+}
+
+/// Pure pagination state for one subscription's skipped-entry detail.
+///
+/// The state owns generation, source consistency and next-offset calculation so
+/// UI code only renders it. It uses only the response fields the core already
+/// returns (refreshed/fetched_at/total/offset/skipped), so no extra core field
+/// is required to detect a changed refresh result across pages.
+struct SubscriptionSkippedPagination: Equatable {
+    struct Source: Equatable {
+        let subscription: String
+        let refreshed: Bool
+        let fetchedAt: String?
+        let total: Int
+
+        init(view: SubscriptionSkippedView) {
+            subscription = view.subscription
+            refreshed = view.refreshed
+            fetchedAt = view.fetchedAt
+            total = view.total
+        }
+    }
+
+    enum LoadPhase: Equatable {
+        case idle
+        case loadingFirst
+        case loadingMore
+        case loaded
+        case failed
+    }
+
+    enum ReceiveResult: Equatable {
+        case ignored
+        case applied
+        case sourceChanged
+    }
+
+    static let pageSize = 50
+
+    private(set) var subscription = ""
+    private(set) var generation = 0
+    private(set) var phase: LoadPhase = .idle
+    private(set) var entries: [SubscriptionSkippedEntryView] = []
+    private(set) var source: Source?
+    private(set) var nextOffset = 0
+    private(set) var pageFailure: APIError?
+    private(set) var hasLoadedFirstPage = false
+
+    var total: Int { source?.total ?? 0 }
+    var shown: Int { entries.count }
+    var isLoadingFirst: Bool { phase == .loadingFirst }
+    var isLoadingMore: Bool { phase == .loadingMore }
+    var hasPageFailure: Bool { pageFailure != nil }
+    var currentPageFailure: APIError? { pageFailure }
+
+    var hasMore: Bool {
+        guard let source, source.refreshed else { return false }
+        return nextOffset < source.total
+    }
+
+    var showsNoRefreshResult: Bool {
+        hasLoadedFirstPage && source?.refreshed == false
+    }
+
+    var showsNoSkippedEntries: Bool {
+        hasLoadedFirstPage && source?.refreshed == true && total == 0 && entries.isEmpty
+    }
+
+    mutating func beginLoadingFirst(subscription: String) -> Int {
+        self.subscription = subscription
+        generation += 1
+        phase = .loadingFirst
+        entries = []
+        source = nil
+        nextOffset = 0
+        pageFailure = nil
+        hasLoadedFirstPage = false
+        return generation
+    }
+
+    mutating func beginLoadingMore() -> Int? {
+        guard !isLoadingFirst, !isLoadingMore, hasMore, pageFailure == nil else { return nil }
+        phase = .loadingMore
+        return generation
+    }
+
+    mutating func beginRetry() -> Int? {
+        guard let _ = pageFailure, !isLoadingFirst, !isLoadingMore else { return nil }
+        pageFailure = nil
+        if hasLoadedFirstPage {
+            guard hasMore else { return nil }
+            phase = .loadingMore
+        } else {
+            phase = .loadingFirst
+        }
+        return generation
+    }
+
+    mutating func receive(_ view: SubscriptionSkippedView, generation: Int) -> ReceiveResult {
+        guard generation == self.generation else { return .ignored }
+        guard view.subscription == subscription else { return .ignored }
+
+        let incoming = Source(view: view)
+        if hasLoadedFirstPage, let source, source != incoming {
+            resetForSourceChange()
+            return .sourceChanged
+        }
+
+        if view.offset == 0 || !hasLoadedFirstPage {
+            entries = view.skipped
+            source = incoming
+            nextOffset = view.offset + view.skipped.count
+            hasLoadedFirstPage = true
+            pageFailure = nil
+            phase = .loaded
+            return .applied
+        }
+
+        guard view.offset == nextOffset else {
+            resetForSourceChange()
+            return .sourceChanged
+        }
+
+        entries.append(contentsOf: view.skipped)
+        source = incoming
+        nextOffset = view.offset + view.skipped.count
+        pageFailure = nil
+        phase = .loaded
+        return .applied
+    }
+
+    mutating func fail(_ error: APIError, generation: Int) {
+        guard generation == self.generation else { return }
+        pageFailure = error
+        phase = .failed
+    }
+
+    private mutating func resetForSourceChange() {
+        entries = []
+        source = nil
+        nextOffset = 0
+        pageFailure = nil
+        hasLoadedFirstPage = false
+        phase = .loadingFirst
+    }
 }
 
 struct SubscriptionRefreshView: Decodable, Equatable {

@@ -179,6 +179,12 @@ type PolicyView struct {
 	Type    string `json:"type"`
 	Active  string `json:"active"`
 	Checked string `json:"checked,omitempty"`
+	// CanSelect reports whether a client may pin this group to a member through
+	// the select endpoint. It is computed by the core from the policy type:
+	// only manual select groups accept a pin; automatic and unknown types do not.
+	// It is omitted when false, as the other optional fields here are, so an
+	// old client sees exactly the wire format it used to.
+	CanSelect bool `json:"can_select,omitempty"`
 	// HealthyMembers counts the members that are not known to be down. A
 	// member that has not been probed counts as healthy, which is how the
 	// group treats it.

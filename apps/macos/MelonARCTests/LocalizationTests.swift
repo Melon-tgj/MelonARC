@@ -55,6 +55,9 @@ final class LocalizationTests: XCTestCase {
             "policies.default_route.sheet.from", "policies.default_route.sheet.to",
             "policies.default_route.sheet.front_count", "policies.default_route.retry_after_change",
             "policies.default_route.confirm", "policies.default_route.cancel",
+            "error.not_selectable",
+            "detail.policy.mode", "detail.policy.mode.manual", "detail.policy.mode.automatic",
+            "detail.policy.current", "detail.policy.members",
         ]
         for key in keys {
             XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)

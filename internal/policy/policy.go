@@ -24,6 +24,11 @@ const (
 	KindFallback Kind = "fallback"
 )
 
+// CanSelect reports whether a group of this kind accepts a manual pin. It is a
+// method on Kind so the capability follows the type definition as new group
+// behaviours are added: an unrecognised kind is read-only by default.
+func (k Kind) CanSelect() bool { return k == KindSelect }
+
 // Errors reported by groups and the registry.
 var (
 	// ErrUnknownMember is returned when a name is not a member of the group.

@@ -372,6 +372,12 @@ func TestPoliciesEndpoint(t *testing.T) {
 	p := &fakeProvider{policies: []PolicyView{{
 		Name: "Auto", Type: "url-test", Active: "b",
 		Members: []MemberView{{Name: "a", Healthy: false, Checked: true}, {Name: "b", Healthy: true, Checked: true, LatencyMS: 12.5}},
+	}, {
+		Name: "Manual", Type: "select", Active: "a", CanSelect: true,
+		Members: []MemberView{{Name: "a", Healthy: true, Checked: false}, {Name: "b", Healthy: true, Checked: false}},
+	}, {
+		Name: "Mystery", Type: "load-balance", Active: "a", CanSelect: false,
+		Members: []MemberView{{Name: "a", Healthy: true, Checked: false}},
 	}}}
 	s := newTestServer(t, p)
 	rec := request(t, s, http.MethodGet, "/v1/policies", "test-token")
@@ -381,11 +387,34 @@ func TestPoliciesEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(body.Policies) != 1 || body.Policies[0].Active != "b" {
+	if len(body.Policies) != 3 || body.Policies[0].Active != "b" {
 		t.Fatalf("policies = %+v", body.Policies)
 	}
 	if body.Policies[0].Members[1].LatencyMS != 12.5 {
 		t.Fatalf("latency = %+v", body.Policies[0].Members[1])
+	}
+	if body.Policies[0].CanSelect {
+		t.Fatalf("url-test group must not be selectable: %+v", body.Policies[0])
+	}
+	if !body.Policies[1].CanSelect {
+		t.Fatalf("select group must be selectable: %+v", body.Policies[1])
+	}
+	if body.Policies[2].CanSelect {
+		t.Fatalf("unknown type must not be selectable: %+v", body.Policies[2])
+	}
+	// The capability is optional and omitted when false, so an older client
+	// and the current one see the same bytes for a read-only group.
+	var raw struct {
+		Policies []map[string]json.RawMessage `json:"policies"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode raw: %v", err)
+	}
+	if _, ok := raw.Policies[0]["can_select"]; ok {
+		t.Fatalf("read-only group should omit can_select: %s", rec.Body.String())
+	}
+	if _, ok := raw.Policies[1]["can_select"]; !ok {
+		t.Fatalf("manual group should carry can_select: %s", rec.Body.String())
 	}
 }
 

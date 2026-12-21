@@ -306,4 +306,195 @@ final class APIModelsTests: XCTestCase {
         XCTAssertEqual(group.availableMembers, 1)
         XCTAssertEqual(group.failedMembers, 1)
      }
+
+    func testPolicyCapabilityUsesCoreBitWhenPresent() {
+        let manual = PolicyView(name: "m", type: "select", active: "a", healthyMembers: 1, allUnhealthy: false, members: [], canSelect: true)
+        XCTAssertTrue(manual.supportsManualSelection)
+
+        let autoFallback = PolicyView(name: "f", type: "url-test", active: "a", healthyMembers: 1, allUnhealthy: false, members: [], canSelect: false)
+        XCTAssertFalse(autoFallback.supportsManualSelection)
+
+        let autoURLTest = PolicyView(name: "u", type: "fallback", active: "a", healthyMembers: 1, allUnhealthy: false, members: [], canSelect: false)
+        XCTAssertFalse(autoURLTest.supportsManualSelection)
+
+        let unknown = PolicyView(name: "x", type: "future-kind", active: "a", healthyMembers: 1, allUnhealthy: false, members: [], canSelect: false)
+        XCTAssertFalse(unknown.supportsManualSelection)
+    }
+
+    func testPolicyCapabilityFallsBackWhenCoreDoesNotReportIt() {
+        let manual = PolicyView(name: "m", type: "select", active: "a", healthyMembers: 1, allUnhealthy: false, members: [])
+        XCTAssertTrue(manual.supportsManualSelection)
+
+        let selectUpper = PolicyView(name: "m2", type: "SELECT", active: "a", healthyMembers: 1, allUnhealthy: false, members: [])
+        XCTAssertTrue(selectUpper.supportsManualSelection)
+
+        let urlTest = PolicyView(name: "u", type: "url-test", active: "a", healthyMembers: 1, allUnhealthy: false, members: [])
+        XCTAssertFalse(urlTest.supportsManualSelection)
+
+        let fallback = PolicyView(name: "f", type: "fallback", active: "a", healthyMembers: 1, allUnhealthy: false, members: [])
+        XCTAssertFalse(fallback.supportsManualSelection)
+
+        let unknown = PolicyView(name: "x", type: "future-kind", active: "a", healthyMembers: 1, allUnhealthy: false, members: [])
+        XCTAssertFalse(unknown.supportsManualSelection)
+    }
+
+    func testPolicyDecodesCanSelectWhenPresentAndToleratesMissing() throws {
+        let raw = """
+        {"name":"manual","type":"select","active":"a","healthy_members":1,"all_unhealthy":false,"can_select":true,"members":[]}
+        """
+        let view = try decoder().decode(PolicyView.self, from: Data(raw.utf8))
+        XCTAssertEqual(view.canSelect, true)
+        XCTAssertTrue(view.supportsManualSelection)
+
+        let oldRaw = """
+        {"name":"manual","type":"select","active":"a","healthy_members":1,"all_unhealthy":false,"members":[]}
+        """
+        let old = try decoder().decode(PolicyView.self, from: Data(oldRaw.utf8))
+        XCTAssertNil(old.canSelect)
+        XCTAssertTrue(old.supportsManualSelection)
+
+        let autoRaw = """
+        {"name":"auto","type":"url-test","active":"a","healthy_members":1,"all_unhealthy":false,"can_select":false,"members":[]}
+        """
+        let auto = try decoder().decode(PolicyView.self, from: Data(autoRaw.utf8))
+        XCTAssertEqual(auto.canSelect, false)
+        XCTAssertFalse(auto.supportsManualSelection)
+    }
+
+    func testNotSelectableErrorCodeIsStable() {
+        XCTAssertEqual(APIError.api("not_selectable", 409, nil).code, "not_selectable")
+    }
+
+    func testNotSelectableSelectionRefreshDecisionUsesErrorCode() {
+        XCTAssertTrue(PolicyView.shouldRefreshAfterSelectionErrorCode("not_selectable"))
+        XCTAssertFalse(PolicyView.shouldRefreshAfterSelectionErrorCode("config_changed"))
+        XCTAssertFalse(PolicyView.shouldRefreshAfterSelectionErrorCode("unauthorized"))
+    }
+
+    private func skippedView(
+        subscription: String = "demo",
+        refreshed: Bool = true,
+        fetchedAt: String? = "2026-12-21T00:00:00Z",
+        total: Int,
+        offset: Int,
+        skipped: [Int]
+    ) -> SubscriptionSkippedView {
+        SubscriptionSkippedView(
+            subscription: subscription,
+            refreshed: refreshed,
+            fetchedAt: fetchedAt,
+            total: total,
+            offset: offset,
+            limit: SubscriptionSkippedPagination.pageSize,
+            skipped: skipped.map { SubscriptionSkippedEntryView(item: $0, reason: "unsupported") }
+        )
+    }
+
+    func testSkippedPaginationShowsNoRefreshResult() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        let result = state.receive(skippedView(refreshed: false, fetchedAt: nil, total: 0, offset: 0, skipped: []), generation: gen)
+        XCTAssertEqual(result, .applied)
+        XCTAssertTrue(state.showsNoRefreshResult)
+        XCTAssertFalse(state.showsNoSkippedEntries)
+        XCTAssertFalse(state.hasMore)
+        XCTAssertEqual(state.shown, 0)
+    }
+
+    func testSkippedPaginationShowsZeroSkippedAfterRefresh() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 0, offset: 0, skipped: []), generation: gen)
+        XCTAssertTrue(state.showsNoSkippedEntries)
+        XCTAssertFalse(state.showsNoRefreshResult)
+        XCTAssertFalse(state.hasMore)
+    }
+
+    func testSkippedPaginationLoadsSingleFullPage() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 50, offset: 0, skipped: Array(1...50)), generation: gen)
+        XCTAssertEqual(state.shown, 50)
+        XCTAssertEqual(state.total, 50)
+        XCTAssertFalse(state.hasMore)
+    }
+
+    func testSkippedPaginationLoadsAcrossPageBoundary() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 51, offset: 0, skipped: Array(1...50)), generation: gen)
+        XCTAssertTrue(state.hasMore)
+        XCTAssertEqual(state.nextOffset, 50)
+
+        let nextGen = state.beginLoadingMore()
+        XCTAssertEqual(nextGen, gen)
+        _ = state.receive(skippedView(total: 51, offset: 50, skipped: [57]), generation: gen)
+        XCTAssertEqual(state.shown, 51)
+        XCTAssertFalse(state.hasMore)
+        XCTAssertEqual(state.entries.last?.item, 57)
+    }
+
+    func testSkippedPaginationHandlesFiftyFiveEntriesAndTwoNextPresses() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 55, offset: 0, skipped: Array(1...50)), generation: gen)
+        XCTAssertEqual(state.beginLoadingMore(), gen)
+        XCTAssertNil(state.beginLoadingMore())
+        _ = state.receive(skippedView(total: 55, offset: 50, skipped: Array(51...55)), generation: gen)
+        XCTAssertEqual(state.shown, 55)
+        XCTAssertEqual(state.entries.map(\.item), Array(1...55))
+        XCTAssertFalse(state.hasMore)
+        XCTAssertNil(state.beginLoadingMore())
+    }
+
+    func testSkippedPaginationKeepsEntriesOnSecondPageFailureAndRetries() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 55, offset: 0, skipped: Array(1...50)), generation: gen)
+        _ = state.beginLoadingMore()
+        let error = APIError.transport(.timedOut, "timeout")
+        state.fail(error, generation: gen)
+        XCTAssertEqual(state.shown, 50)
+        XCTAssertEqual(state.currentPageFailure, error)
+        XCTAssertTrue(state.hasMore)
+
+        let retryGen = state.beginRetry()
+        XCTAssertEqual(retryGen, gen)
+        _ = state.receive(skippedView(total: 55, offset: 50, skipped: Array(51...55)), generation: gen)
+        XCTAssertEqual(state.shown, 55)
+        XCTAssertNil(state.currentPageFailure)
+    }
+
+    func testSkippedPaginationDiscardsStaleLatePageAfterRefresh() {
+        var state = SubscriptionSkippedPagination()
+        let oldGen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(total: 55, offset: 0, skipped: Array(1...50)), generation: oldGen)
+        _ = state.beginLoadingMore()
+
+        let newGen = state.beginLoadingFirst(subscription: "demo")
+        XCTAssertNotEqual(oldGen, newGen)
+        let stale = state.receive(skippedView(total: 55, offset: 50, skipped: Array(51...55)), generation: oldGen)
+        XCTAssertEqual(stale, .ignored)
+        XCTAssertEqual(state.shown, 0)
+        XCTAssertTrue(state.isLoadingFirst)
+
+        _ = state.receive(skippedView(total: 1, offset: 0, skipped: [99]), generation: newGen)
+        XCTAssertEqual(state.shown, 1)
+        XCTAssertEqual(state.entries.first?.item, 99)
+    }
+
+    func testSkippedPaginationRereadsWhenSourceChangesAcrossPages() {
+        var state = SubscriptionSkippedPagination()
+        let gen = state.beginLoadingFirst(subscription: "demo")
+        _ = state.receive(skippedView(fetchedAt: "2026-12-21T00:00:00Z", total: 55, offset: 0, skipped: Array(1...50)), generation: gen)
+        _ = state.beginLoadingMore()
+        let changed = state.receive(
+            skippedView(fetchedAt: "2026-12-21T00:10:00Z", total: 2, offset: 50, skipped: [7]),
+            generation: gen
+        )
+        XCTAssertEqual(changed, SubscriptionSkippedPagination.ReceiveResult.sourceChanged)
+        XCTAssertEqual(state.shown, 0)
+        XCTAssertTrue(state.isLoadingFirst)
+        XCTAssertNil(state.currentPageFailure)
+    }
 }

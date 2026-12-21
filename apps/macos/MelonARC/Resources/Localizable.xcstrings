@@ -3,608 +3,1698 @@
   "strings": {
     "subscriptions.error.name_empty": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Enter a name." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入名称。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入名称。"
+          }
+        }
       }
     },
     "subscriptions.error.name_too_long": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Name must be 128 bytes or fewer." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称不能超过 128 个字节。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name must be 128 bytes or fewer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称不能超过 128 个字节。"
+          }
+        }
       }
     },
     "subscriptions.error.name_invalid_start": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Name must start with a letter, number, or underscore." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称必须以字母、数字或下划线开头。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name must start with a letter, number, or underscore."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称必须以字母、数字或下划线开头。"
+          }
+        }
       }
     },
     "subscriptions.error.name_invalid_character": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Name may contain only letters, numbers, underscores, hyphens, periods, and slashes." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称只能包含字母、数字、下划线、连字符、句点和斜杠。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name may contain only letters, numbers, underscores, hyphens, periods, and slashes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称只能包含字母、数字、下划线、连字符、句点和斜杠。"
+          }
+        }
       }
     },
     "subscriptions.error.url_required": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Enter a subscription URL." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入订阅地址。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a subscription URL."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入订阅地址。"
+          }
+        }
       }
     },
     "subscriptions.error.url_invalid": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Enter a valid http or https URL." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入有效的 http 或 https 地址。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid http or https URL."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的 http 或 https 地址。"
+          }
+        }
       }
     },
     "subscriptions.error.interval_invalid": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Interval must be between 5 and 10080 minutes." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "刷新间隔必须在 5 到 10080 分钟之间。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interval must be between 5 and 10080 minutes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新间隔必须在 5 到 10080 分钟之间。"
+          }
+        }
       }
     },
     "subscriptions.error.invalid_subscription": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription could not be saved. Check the fields and try again." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法保存订阅。请检查各字段后重试。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription could not be saved. Check the fields and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存订阅。请检查各字段后重试。"
+          }
+        }
       }
     },
     "subscriptions.error.conflict": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "A subscription with this name already exists with a different declaration." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已存在同名但声明不同的订阅。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A subscription with this name already exists with a different declaration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存在同名但声明不同的订阅。"
+          }
+        }
       }
     },
     "subscriptions.error.config_changed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The configuration changed while saving. Review the latest state and try again." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存时配置已发生变化。请查看最新状态后重试。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The configuration changed while saving. Review the latest state and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存时配置已发生变化。请查看最新状态后重试。"
+          }
+        }
       }
     },
     "error.invalid_subscription": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription is invalid. Check the name, URL, and interval." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅无效。请检查名称、地址和刷新间隔。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription is invalid. Check the name, URL, and interval."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅无效。请检查名称、地址和刷新间隔。"
+          }
+        }
       }
     },
     "error.subscription_conflict": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "A subscription with this name already exists with a different declaration." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已存在同名但声明不同的订阅。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A subscription with this name already exists with a different declaration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存在同名但声明不同的订阅。"
+          }
+        }
       }
     },
     "error.config_changed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The configuration changed. Review the latest state and try again." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "配置已发生变化。请查看最新状态后重试。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The configuration changed. Review the latest state and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置已发生变化。请查看最新状态后重试。"
+          }
+        }
       }
     },
     "error.unknown": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "An unexpected error occurred." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发生了意外错误。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An unexpected error occurred."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发生了意外错误。"
+          }
+        }
       }
     },
     "error.subscription_refresh_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Subscription refresh failed" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅刷新失败" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription refresh failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅刷新失败"
+          }
+        }
       }
     },
     "error.request_timeout": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The request timed out" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请求超时" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The request timed out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求超时"
+          }
+        }
       }
     },
     "error.connection_refused": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Could not reach the core" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法连接到核心" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach the core"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到核心"
+          }
+        }
       }
     },
     "error.source_timeout": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription source timed out" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源请求超时" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription source timed out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅源请求超时"
+          }
+        }
       }
     },
     "error.upstream_status": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription source returned an error status" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源返回错误状态" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription source returned an error status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅源返回错误状态"
+          }
+        }
       }
     },
     "error.source_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription source could not be fetched" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅源获取失败" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription source could not be fetched"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅源获取失败"
+          }
+        }
       }
     },
     "error.reload_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The refreshed nodes could not be applied" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "刷新后的节点未能生效" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refreshed nodes could not be applied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新后的节点未能生效"
+          }
+        }
       }
     },
     "error.proxy_restart_timeout": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The core did not restart in time" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心未能及时重启" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core did not restart in time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心未能及时重启"
+          }
+        }
       }
     },
     "error.proxy_restart_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The core restart failed" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心重启失败" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core restart failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心重启失败"
+          }
+        }
       }
     },
     "error.proxy_readback_mismatch": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The proxy state did not match the request" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代理状态与所请求的不一致" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The proxy state did not match the request"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理状态与所请求的不一致"
+          }
+        }
       }
     },
     "error.proxy_readback_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The proxy state could not be confirmed" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法确认代理状态" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The proxy state could not be confirmed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认代理状态"
+          }
+        }
       }
     },
     "connections.empty.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No connection history" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无连接记录" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No connection history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无连接记录"
+          }
+        }
       }
     },
     "connections.empty.description": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Connection history appears after an inbound session ends." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "入站连接结束后会出现在这里。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection history appears after an inbound session ends."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入站连接结束后会出现在这里。"
+          }
+        }
       }
     },
     "detail.connection.bytes": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Traffic" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "流量" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traffic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流量"
+          }
+        }
       }
     },
     "detail.connection.duration": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Duration" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "时长" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时长"
+          }
+        }
       }
     },
     "detail.connection.duration_ms": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "%@ ms" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 毫秒" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ms"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 毫秒"
+          }
+        }
       }
     },
     "detail.connection.missing": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The connection has left the history window." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "该连接已不在历史记录中。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection has left the history window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该连接已不在历史记录中。"
+          }
+        }
       }
     },
     "detail.connection.network": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Network" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "网络" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络"
+          }
+        }
       }
     },
     "detail.connection.outbound": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Outbound" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "出站" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outbound"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出站"
+          }
+        }
       }
     },
     "detail.connection.policy": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Policy" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "策略" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略"
+          }
+        }
       }
     },
     "detail.connection.protocol": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Protocol" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "协议" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protocol"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "协议"
+          }
+        }
       }
     },
     "detail.connection.rule": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Rule" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "规则" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则"
+          }
+        }
       }
     },
     "detail.connection.target": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Destination" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "目标" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标"
+          }
+        }
       }
     },
     "detail.connection.time": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Time" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "时间" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间"
+          }
+        }
       }
     },
     "detail.connection.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Connection" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "连接详情" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接详情"
+          }
+        }
       }
     },
     "detail.policy.missing": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "This group is no longer in the latest policy snapshot." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "该策略组已不在最新读数中。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is no longer in the latest policy snapshot."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该策略组已不在最新读数中。"
+          }
+        }
+      }
+    },
+    "detail.policy.mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选用方式"
+          }
+        }
+      }
+    },
+    "detail.policy.mode.manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动选用"
+          }
+        }
+      }
+    },
+    "detail.policy.mode.automatic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动选择"
+          }
+        }
+      }
+    },
+    "detail.policy.current": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current member"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前成员"
+          }
+        }
+      }
+    },
+    "detail.policy.members": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Members"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成员"
+          }
+        }
       }
     },
     "detail.subscription.fetched": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Last fetched" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次拉取" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last fetched"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次拉取"
+          }
+        }
       }
     },
     "detail.subscription.no_skipped": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Nothing was skipped." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "没有跳过的条目。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was skipped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有跳过的条目。"
+          }
+        }
       }
     },
     "detail.subscription.nodes": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Nodes" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "节点数" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nodes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "节点数"
+          }
+        }
       }
     },
     "detail.subscription.skipped": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Skipped" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "跳过明细" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过明细"
+          }
+        }
       }
     },
     "detail.subscription.summary": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Summary" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "摘要" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摘要"
+          }
+        }
       }
     },
     "logs.empty.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No events yet" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无事件记录" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No events yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无事件记录"
+          }
+        }
       }
     },
     "logs.empty.description": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Events from the core appear here." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心事件会显示在这里。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Events from the core appear here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心事件会显示在这里。"
+          }
+        }
       }
     },
     "overview.action.details": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Details" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "运行详情" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行详情"
+          }
+        }
       }
     },
     "overview.config.error": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Configuration read failed: %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "配置读取失败：%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration read failed: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置读取失败：%@"
+          }
+        }
       }
     },
     "overview.detail.bootstrap": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Initial configuration" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "初始配置" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initial configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始配置"
+          }
+        }
       }
     },
     "overview.detail.config": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Configuration file" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "配置文件" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件"
+          }
+        }
       }
     },
     "overview.detail.pid": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Process ID" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "进程号" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Process ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进程号"
+          }
+        }
       }
     },
     "overview.detail.restarts": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Restarts" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重启次数" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restarts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启次数"
+          }
+        }
       }
     },
     "overview.detail.system_proxy": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "System proxy" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "系统代理" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统代理"
+          }
+        }
       }
     },
     "overview.detail.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Runtime details" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "运行详情" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runtime details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行详情"
+          }
+        }
       }
     },
     "overview.detail.version": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Core version" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心版本" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心版本"
+          }
+        }
       }
     },
     "overview.proxy.unknown": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Not read yet" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尚未读取" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not read yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未读取"
+          }
+        }
       }
     },
     "overview.section.routing": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Routing" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "路由" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由"
+          }
+        }
       }
     },
     "overview.section.runtime": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Runtime" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "运行状态" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runtime"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行状态"
+          }
+        }
       }
     },
     "overview.section.takeover": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Proxy takeover" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代理接管" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy takeover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理接管"
+          }
+        }
       }
     },
     "overview.state.unknown": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Unknown" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未知" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        }
       }
     },
     "overview.status.error": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Status read failed: %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "状态读取失败：%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status read failed: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态读取失败：%@"
+          }
+        }
       }
     },
     "overview.updated.config": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Configuration updated %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "配置更新于 %@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration updated %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置更新于 %@"
+          }
+        }
       }
     },
     "overview.updated.status": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Status updated %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "状态更新于 %@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status updated %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态更新于 %@"
+          }
+        }
       }
     },
     "panel.state.loading": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Loading…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在读取…" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取…"
+          }
+        }
       }
     },
     "panel.state.reopen": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Reopen main window" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重新打开主窗口" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen main window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开主窗口"
+          }
+        }
       }
     },
     "panel.state.retry": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Retry" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重试" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
       }
     },
     "panel.state.retry_hint": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The last read failed. The previous result is still available." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次读取失败，此前的结果仍然保留。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last read failed. The previous result is still available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次读取失败，此前的结果仍然保留。"
+          }
+        }
       }
     },
     "panel.write_error": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The change failed: %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "操作失败：%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The change failed: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作失败：%@"
+          }
+        }
       }
     },
     "policies.action.subscriptions": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Go to subscriptions" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "前往订阅" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to subscriptions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往订阅"
+          }
+        }
       }
     },
     "policies.empty.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No policy groups" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无策略组" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No policy groups"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无策略组"
+          }
+        }
       }
     },
     "policies.empty.description": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Declare a policy group in the configuration to route traffic." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在配置中声明策略组后即可参与路由。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Declare a policy group in the configuration to route traffic."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在配置中声明策略组后即可参与路由。"
+          }
+        }
       }
     },
     "policies.unchecked": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Not checked" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尚未检测" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not checked"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未检测"
+          }
+        }
       }
     },
     "rules.empty.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No rules" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无规则" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无规则"
+          }
+        }
       }
     },
     "rules.empty.description": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The core has no routing rules loaded." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "核心当前没有加载路由规则。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The core has no routing rules loaded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心当前没有加载路由规则。"
+          }
+        }
       }
     },
     "rules.final": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "%@ → %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ → %@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ → %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ → %@"
+          }
+        }
       }
     },
     "rules.shown": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Showing %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已显示 %@ 条" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已显示 %@ 条"
+          }
+        }
       }
     },
     "rules.source": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "%@:%@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@:%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@:%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@:%@"
+          }
+        }
       }
     },
     "settings.about.channel": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Update channel" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新渠道" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update channel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新渠道"
+          }
+        }
       }
     },
     "settings.about.channel_value": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Preview · manual updates" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "预览版 · 手动更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview · manual updates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览版 · 手动更新"
+          }
+        }
       }
     },
     "settings.bootstrap.none": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No first-run event in this launch." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "本次启动没有首次写入事件。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No first-run event in this launch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次启动没有首次写入事件。"
+          }
+        }
       }
     },
     "settings.diagnostics.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Local diagnostics" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "本地诊断" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local diagnostics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地诊断"
+          }
+        }
       }
     },
     "settings.field.bootstrap": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "First-run configuration" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "首次配置" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First-run configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次配置"
+          }
+        }
       }
     },
     "settings.section.about": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "About & updates" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "关于与更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About & updates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于与更新"
+          }
+        }
       }
     },
     "settings.section.diagnostics": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Diagnostics & files" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "诊断与文件" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics & files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断与文件"
+          }
+        }
       }
     },
     "settings.section.network": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Network & capabilities" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "网络与能力" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network & capabilities"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络与能力"
+          }
+        }
       }
     },
     "startup.first_config_failed_short": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The initial configuration could not be created." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未能创建初始配置。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The initial configuration could not be created."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能创建初始配置。"
+          }
+        }
       }
     },
     "startup.first_config_written_short": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Created the initial configuration." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已创建初始配置。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Created the initial configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已创建初始配置。"
+          }
+        }
       }
     },
     "subscriptions.action.add": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Add Subscription" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加订阅" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Subscription"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加订阅"
+          }
+        }
       }
     },
     "subscriptions.action.cancel": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Cancel" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "取消" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
       }
     },
     "subscriptions.action.save": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Add" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
       }
     },
     "subscriptions.create_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The subscription could not be added: %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加订阅失败：%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription could not be added: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加订阅失败：%@"
+          }
+        }
       }
     },
     "subscriptions.empty.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No subscriptions" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无订阅" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No subscriptions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无订阅"
+          }
+        }
       }
     },
     "subscriptions.empty.description": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Add a subscription to import nodes from a feed." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加订阅即可从订阅地址导入节点。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a subscription to import nodes from a feed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加订阅即可从订阅地址导入节点。"
+          }
+        }
       }
     },
     "subscriptions.field.custom_interval": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Set a custom refresh interval" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自定义刷新间隔" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set a custom refresh interval"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义刷新间隔"
+          }
+        }
       }
     },
     "subscriptions.field.interval_minutes": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "%@ minutes" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 分钟" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ minutes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 分钟"
+          }
+        }
       }
     },
     "subscriptions.field.name": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Name" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称"
+          }
+        }
       }
     },
     "subscriptions.field.url": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Subscription URL" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅地址" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅地址"
+          }
+        }
       }
     },
     "subscriptions.form.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Subscription" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "订阅" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅"
+          }
+        }
       }
     },
     "subscriptions.new": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "New" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "新增" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增"
+          }
+        }
       }
     },
     "subscriptions.unsupported": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "This core does not support adding subscriptions. Edit the configuration file instead." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前核心不支持添加订阅，请编辑配置文件。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This core does not support adding subscriptions. Edit the configuration file instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前核心不支持添加订阅，请编辑配置文件。"
+          }
+        }
       }
     },
     "window.title": {
@@ -2449,206 +3539,546 @@
     },
     "updates.menu.check": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Check for Updates…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查更新…" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
+          }
+        }
       }
     },
     "updates.section.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Updates" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        }
       }
     },
     "updates.field.status": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Status" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "状态" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
+          }
+        }
       }
     },
     "updates.state.idle": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Updates have not been checked" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尚未检查更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates have not been checked"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未检查更新"
+          }
+        }
       }
     },
     "updates.state.checking": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Checking for updates…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在检查更新…" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking for updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查更新…"
+          }
+        }
       }
     },
     "updates.state.available": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "An update is available" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发现可用更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An update is available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现可用更新"
+          }
+        }
       }
     },
     "updates.state.up_to_date": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "You are up to date" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已是最新版本" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are up to date"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新版本"
+          }
+        }
       }
     },
     "updates.no_release": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No releases in this channel yet" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此渠道尚未发布版本" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No releases in this channel yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此渠道尚未发布版本"
+          }
+        }
       }
     },
     "updates.state.no_compatible": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No compatible release for this Mac" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "没有适用于本机的版本" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No compatible release for this Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有适用于本机的版本"
+          }
+        }
       }
     },
     "updates.state.incomplete": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Release files are incomplete" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发布文件不完整" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release files are incomplete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布文件不完整"
+          }
+        }
       }
     },
     "updates.state.offline": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "No network connection" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法连接网络" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No network connection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接网络"
+          }
+        }
       }
     },
     "updates.state.timeout": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The update check timed out" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查更新超时" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The update check timed out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新超时"
+          }
+        }
       }
     },
     "updates.state.malformed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The check could not be completed" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法完成检查" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The check could not be completed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完成检查"
+          }
+        }
       }
     },
     "updates.state.rate_limited": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Too many requests, try again later" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查过于频繁，请稍后再试" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests, try again later"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查过于频繁，请稍后再试"
+          }
+        }
       }
     },
     "updates.state.rate_limited_until": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Too many requests, try again after %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查过于频繁，请在 %@ 后重试" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests, try again after %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查过于频繁，请在 %@ 后重试"
+          }
+        }
       }
     },
     "updates.state.downloading": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Downloading the update…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在下载更新…" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading the update…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载更新…"
+          }
+        }
       }
     },
     "updates.state.verifying": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Verifying the download…" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在核对下载文件…" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying the download…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在核对下载文件…"
+          }
+        }
       }
     },
     "updates.state.checksum_mismatch": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Download checksum mismatch" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下载文件校验失败" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download checksum mismatch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载文件校验失败"
+          }
+        }
       }
     },
     "updates.state.unsafe_asset": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The release asset is not trusted" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发布资产不可信" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The release asset is not trusted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布资产不可信"
+          }
+        }
       }
     },
     "updates.state.ready": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Download verified, waiting to save" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下载已校验，等待保存" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download verified, waiting to save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载已校验，等待保存"
+          }
+        }
       }
     },
     "updates.state.saved": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Update image saved" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已保存更新镜像" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update image saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存更新镜像"
+          }
+        }
       }
     },
     "updates.state.save_failed": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The update image could not be saved" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法保存更新镜像" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The update image could not be saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存更新镜像"
+          }
+        }
       }
     },
     "updates.state.cancelled": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Cancelled" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已取消" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消"
+          }
+        }
       }
     },
     "updates.alert.title": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Update Check" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查结果" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Check"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查结果"
+          }
+        }
       }
     },
     "updates.alert.available": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Version %@ (build %@) is available. Download it?" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发现新版本 %@（build %@）。是否下载？" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ (build %@) is available. Download it?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版本 %@（build %@）。是否下载？"
+          }
+        }
       }
     },
     "updates.action.check": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Check for Updates" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查更新" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新"
+          }
+        }
       }
     },
     "updates.action.cancel": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Cancel" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "取消" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
       }
     },
     "updates.action.download": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Download" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下载" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载"
+          }
+        }
       }
     },
     "updates.action.save": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Save Image" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存镜像" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Image"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存镜像"
+          }
+        }
       }
     },
     "updates.note.manual_install": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "After saving the verified image, quit with ⌘Q so the proxy is restored, then drag the new app into Applications." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存已校验的镜像后，请用 ⌘Q 正常退出以恢复系统代理，再把新应用拖入“应用程序”。" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After saving the verified image, quit with ⌘Q so the proxy is restored, then drag the new app into Applications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存已校验的镜像后，请用 ⌘Q 正常退出以恢复系统代理，再把新应用拖入“应用程序”。"
+          }
+        }
       }
     },
     "common.close": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Close" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "关闭" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
       }
     },
     "overview.subtitle.pid_format": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "pid %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "进程号 %@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pid %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进程号 %@"
+          }
+        }
       }
     },
     "overview.inbound_format": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "HTTP %@ · SOCKS5 %@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "HTTP %@ · SOCKS5 %@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %@ · SOCKS5 %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP %@ · SOCKS5 %@"
+          }
+        }
       }
     },
     "rules.index_format": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "#%@" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "#%@" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "#%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "#%@"
+          }
+        }
       }
     },
     "policies.summary.available": {
@@ -3419,6 +4849,22 @@
         }
       }
     },
+    "error.not_selectable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group selects nodes automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此组自动选择节点。"
+          }
+        }
+      }
+    },
     "error.default_route_apply_failed": {
       "localizations": {
         "en": {
@@ -3623,6 +5069,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消"
+          }
+        }
+      }
+    },
+    "detail.subscription.no_refresh_result": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No refresh result yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无刷新结果。"
+          }
+        }
+      }
+    },
+    "detail.subscription.shown_count": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing %@ of %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已显示 %@ / %@"
+          }
+        }
+      }
+    },
+    "detail.subscription.next_page": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load next page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载下一页"
+          }
+        }
+      }
+    },
+    "detail.subscription.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
+    "detail.subscription.page_error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load this page: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载此页：%@"
           }
         }
       }

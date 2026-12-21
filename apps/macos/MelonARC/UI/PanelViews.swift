@@ -249,7 +249,7 @@ struct PoliciesView: View {
                                             Text(Localization.text("policies.active"))
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
-                                        } else {
+                                        } else if group.supportsManualSelection {
                                             Button(Localization.text("policies.use")) {
                                                 Task {
                                                     do {
@@ -259,6 +259,7 @@ struct PoliciesView: View {
                                                     }
                                                 }
                                             }
+                                            .accessibilityIdentifier("policies.member.use")
                                         }
                                     }
                                     .accessibilityElement(children: .combine)

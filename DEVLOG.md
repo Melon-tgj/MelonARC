@@ -8406,3 +8406,89 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **修复**：只改 `PanelViews.swift` 一处——删 defer，改为 do/catch 之后统一 `await MainActor.run { defaultRouteBusy = false }`；成功与抛错两条路径都在结束时于 MainActor 复位，时序与原意一致，不新增 Task。
 - **验证**：`swiftc -swift-version 5 -parse PanelViews.swift` 通过；`check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）；`check-strings.py` 通过（311 键、210 字面引用、2 语言）；`git diff --check` 干净。完整编译与 UI 测试只能由推送后 macOS CI 验证。
 - **遗留与下一步**：快照推送后 5 分钟查 CI #59；全绿则 D1 关闭，按方案继续 U02–U07 / F07–F10 或用户指定项。未改 ci.yml、未建标签、未发布。
+
+## B49-3 第1项 S1/4 — F07 后端 can_select 能力位（2026-12-21）
+
+- **基线**：本地 HEAD `ecb689d`，CI #59 五 job 全绿。本小步只做 F07 的服务端能力位，未碰 Swift、F08、F09/F10、U02–U07、`.github/workflows/ci.yml` 与键盘用例；`.b49-s3-s1-brief.md` 与 `.b49-s3-item1-brief.md` 不提交。
+- **完成内容**：`internal/policy` 在既有 `Kind` 定义处新增 `CanSelect()`，只有 `KindSelect` 返回 true，URL-Test、Fallback 与未知类型返回 false；`internal/api/views.go` 的现有 `PolicyView` 增加可选 `can_select`（`omitempty`，与既有可选字段一致，false 时不发字段），`cmd/melonarc-core/state.go` 从组状态的 `Kind.CanSelect()` 填入，未新建平行策略结构。确认 `SelectPolicy` 的 409 `not_selectable` 写路径原本已存在且未改；手选成功、URL-Test/Fallback 自动组拒绝均由核心策略类型决定。
+- **关键决策及理由**：能力位由核心类型计算而不是 UI 猜类型，未来新增策略行为时只需扩展 `Kind` 与其实现，未知类型默认只读；`omitempty` 保证旧客户端拿到的旧组字节不变，新字段为 true 时旧客户端按未知字段忽略。409 仍由既有 `api.Conflict` 映射处理，避免为同一拒绝增加第二条写入路径。
+- **当前状态与实跑结果**：`~/sdks/go/bin/go build ./...`、`go vet ./...`、`go test ./...` 全包通过（17 个包 ok，4 个无测试包）；`go test -race ./internal/api ./cmd/melonarc-core ./internal/policy` 通过；`gofmt -l .`、`git diff --check` 干净；命名红线 grep 在改动文件零命中。新增测试覆盖手动/自动回退/测速/未知类型能力位、omitempty 线上格式、手动组手选成功与自动组 409 `not_selectable`。本小步无 Swift 改动，未做 Swift parse/typecheck、check-project.py、check-strings.py、harness 或 macOS CI；完整 UI 验证仍由后续小步与推送后 CI 负责。
+- **遗留与下一步**：S2 做 F07 Swift 模型与 UI/文案；S3 做 F08 分页逻辑；S4 做 F08 UI 与收尾。本小步未推送、未建标签、未发布。
+- **扩展点**：策略组能力收敛到 `policy.Kind.CanSelect()`；新增策略类型时实现组行为并按需扩展该判断，不改 API 客户端分层；`PolicyView` 仍是唯一策略视图，面板数量与协议清单未写死。
+- **提交范围**：`internal/policy/policy.go`、`internal/policy/policy_test.go`、`internal/api/views.go`、`internal/api/server_test.go`、`cmd/melonarc-core/state.go`、新增 `cmd/melonarc-core/policy_state_test.go` 与本记录；两份简报不进仓库。
+
+## B49-3 第1项 S2/4 — F07 Swift 模型与 UI（2026-12-21）
+
+- **基线**：本地 HEAD `75d2d87`（S1，`can_select` 能力位，CI #59 已绿）。本小步只做 F07 Swift 侧，不碰 F08、Go、`.github/workflows/ci.yml`、键盘用例；`.b49-s3-s2-brief.md` 与 `.b49-s3-item1-brief.md` 不提交。
+- **完成内容**：
+  - `Services/APIModels.swift`：`PolicyView` 新增可选 `canSelect: Bool?`（`decodeIfPresent`，缺省 nil，与旧核心兼容），并提供 `supportsManualSelection`：有能力位按能力位；缺能力位时仅已识别手动组 `select`（大小写不敏感）可手选，`url-test`/`fallback`/未知类型只读。新增纯逻辑 `shouldRefreshAfterSelectionErrorCode(_:)` 供模型层复用，避免把判断散到 UI。
+  - `UI/PanelViews.swift`：成员行仅在 `group.supportsManualSelection` 且不是当前 active 成员时渲染“选用”按钮（标识 `policies.member.use`）；自动组/未知类型只显示当前成员与状态，不提供手选入口。现有选用调用与 `PanelStatus` 错误展示不变。
+  - `UI/PanelDetailView.swift`：策略组详情新增“选用方式/当前成员”信息行（手动/自动由同一 `supportsManualSelection` 判断），成员列表保留当前成员标记；不加第二个写入口。
+  - `Services/PanelModels.swift`：`PoliciesModel.select` 捕获 `not_selectable` 时先 `refresh(force: true)` 再记录/抛出错误，使“显示后组类型已变”的 409 能给可读文案并刷新组状态；判断走 `PolicyView.shouldRefreshAfterSelectionErrorCode`。
+  - 文案：`Localizable.xcstrings` 新增 `error.not_selectable`（en “This group selects nodes automatically.” / zh-Hans “此组自动选择节点。”）与详情键 `detail.policy.mode`/`mode.manual`/`mode.automatic`/`current`/`members`（中英文占位一致）。`scripts/check-strings.py` 运行时错误码家族补 `error.not_selectable`，保证 `Localization.errorText` 对该码有目录覆盖。
+- **关键决策及理由**：
+  - 能力判断以核心 `can_select` 为准、缺位才回退到已识别 `select` 类型：满足“旧核心兼容”且不把陌生未来类型误当可手选；自动回退/测速/陌生类型在有位或缺位两种情形都只读。
+  - 409 `not_selectable` 走既有 `recordWriteFailure` + `Localization.errorText` 链路，不新增平行错误通道；刷新放在写失败分支内，避免成功路径多余请求。
+  - 详情只展示同一判断结果与当前成员，不复用手选写入口，防止自动组出现第二条写路径。
+  - 新增测试只引用测试目标已编译的 Services 符号（`PolicyView`/`APIError`），不引用 `Localization`/SwiftUI（遵守 CI #52 作用域红线）；`not_selectable` 的映射用 `errorText` 既有通用逻辑，catalog/运行时家族由 check-strings 与 LocalizationTests 键存在性覆盖。
+- **当前状态与实跑结果**：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse`：`Services/APIModels.swift APIClient.swift APIAddress.swift ProxyDraft.swift ShellPaths.swift ShellSettings.swift PanelModels.swift UI/Formatting.swift UI/PanelViews.swift UI/PanelDetailView.swift UI/Localization.swift` 通过（仅既有 Swift 6 模式警告来自未改逻辑的既有上下文时为 0 输出）；UI 文件本机无 SwiftUI 模块，parse 为静态语法检查。
+  - `python3 apps/macos/scripts/check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）。
+  - `python3 apps/macos/scripts/check-strings.py` 通过（317 键、215 字面引用、2 语言；既有“未被字面引用/运行时构建”note 未变）。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：87 项执行，86 过 / 1 败；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 为已知 Linux Foundation 行为差异（非产品 bug，与基线一致）。本次新增 APIModels/Localization 测试被 harness 同步并执行通过。
+  - `git diff --check` 干净。命名红线：改动文件无非开源商业产品名命中（历史 DEVLOG 记录行未改）。
+  - 本机无 Xcode/SwiftUI 运行环境，未做 UI 真机/模拟器验证；`PanelNavigationUITests` 未新增键盘导航用例（F08/S4 再按 CI 可验证断言处理）。完整单元/UI 测试由推送后 macOS CI 验证。
+- **遗留与下一步**：S3 做 F08 分页逻辑（`PanelModels`/`PanelDetailView` 状态机与测试）；S4 做 F08 UI 与收尾/DEVLOG。未推送、未建标签、未发布。
+- **扩展点**：`PolicyView.supportsManualSelection` 是唯一手选能力判断点（UI/详情/后续面板复用）；新策略类型只需核心给出 `can_select`，旧核心缺位默认只读。`shouldRefreshAfterSelectionErrorCode` 可扩展更多“需刷新后重试展示”的写冲突码。
+- **提交范围**：`APIModels.swift`、`PanelModels.swift`、`PanelViews.swift`、`PanelDetailView.swift`、`Localizable.xcstrings`、`check-strings.py`、`APIModelsTests.swift`、`LocalizationTests.swift` 与本记录；简报不进仓库。
+
+## B49-3 第1项 S3/4 — F08 跳过明细分页状态机（2026-12-21）
+
+- **基线**：本地 HEAD `f4982f6`（S2）。本小步只做 F08 模型层分页状态与测试，不碰 `UI/PanelDetailView.swift`（留 S4）、Go、`ci.yml`、F09/F10/U02–U07、键盘用例；`.b49-s3-s3-brief.md` 不提交，`.b49-s3-item1-brief.md` 保留。
+- **完成内容**：
+  - `Services/APIModels.swift`：新增纯 Foundation 值类型 `SubscriptionSkippedPagination`（`pageSize=50`、首取/下页/重试代次、`nextOffset = 响应offset + skipped.count`、单飞约束 `beginLoadingMore`/`beginRetry`、页失败保留已读条目与错误、来源指纹 `refreshed/fetchedAt/total` 跨页变化即回到首取态、区分 `showsNoRefreshResult` 与 `showsNoSkippedEntries`）。状态机只读现有 `SubscriptionSkippedView` 字段，不要求新增核心字段。
+  - `Services/PanelModels.swift`：`SubscriptionsModel` 新增可选 `skippedLoader`（测试注入）与 `skippedPagination` 发布状态；`loadSkippedDetail`/`loadMoreSkippedDetail`/`retrySkippedDetail` 只发起一页请求，旧代次回包忽略，`sourceChanged` 时自动重取首页。无 UI 绑定改动，PanelDetailView 留 S4 接线。
+  - `MelonARCTests/APIModelsTests.swift`：新增 8 项纯状态机测试覆盖 0 条未刷新、0 条已刷新、50/51/55 条、连续两次“下一页”（第二次被单飞拒绝）、第二页失败后保留已读并重试成功、刷新后旧页晚到被丢弃、跨页来源变化触发重读。
+- **关键决策及理由**：
+  - 不改 Go：现有响应已含 `subscription/refreshed/fetched_at/total/offset/skipped`，足以识别“尚无刷新结果/刷新后零条/跨页来源变化/下页起点”。同粒度自动刷新若改变这些字段会被来源指纹捕获并重读首页；若完全不改变这些字段则对客户端不可观测，本步不为不可观测场景加可选版本字段，避免无证据扩面。
+  - 分页状态机放 `APIModels.swift`（纯值类型）而非只放 Combine 模型：测试目标与 Linux harness 均已编译该文件，可被 `APIModelsTests` 直接覆盖；避免 CI #52“测试引用未编译 UI 符号”与 PanelStateTests 不在 harness 的限制。`PanelStateTests` 本步未改（该文件依赖 Combine/PanelModels，不在 Linux harness 清单）。
+  - 单飞与代次：`beginLoadingMore` 在加载中/已有页错误/无更多时返回 nil，调用方不发重复请求；`generation` 递增使切换订阅或主动重取首页时旧页晚到被忽略。
+  - 来源变化处理：已加载页面收到不一致 `refreshed/fetched_at/total` 或非预期 offset 时清空并进入首取态，返回 `sourceChanged` 由模型重取首页，避免混入新旧刷新结果。
+- **当前状态与实跑结果**：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse`：`Services/APIModels.swift Services/APIClient.swift Services/APIAddress.swift Services/ProxyDraft.swift Services/ShellPaths.swift Services/ShellSettings.swift Services/PanelModels.swift UI/Formatting.swift` 通过（无输出）。
+  - `python3 apps/macos/scripts/check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）。
+  - `python3 apps/macos/scripts/check-strings.py` 通过（317 键、215 字面引用、2 语言；既有 note 未变）。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：95 项执行，94 过 / 1 败；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 为已知 Linux Foundation 行为差异（非产品 bug）。新增 8 项 F08 分页测试在 `APIModelsTests` 中实际执行通过。
+  - `git diff --check` 干净。命名红线：改动文件无非开源商业产品名命中。
+  - 本机无 Xcode/SwiftUI 运行环境，未做 UI 真机/模拟器验证；本步未改 UI。完整单元/UI 测试由推送后 macOS CI 验证。
+- **遗留与下一步**：S4 接 `PanelDetailView.swift`（首取 50、已显示 n/total、下一页/重试按钮、切换订阅/刷新重取首页、区分两种空态）并补 UI 用例与收尾删除简报；未推送、未建标签、未发布。
+- **扩展点**：`SubscriptionSkippedPagination` 为纯值类型状态机，后续任何订阅明细视图可复用；`SubscriptionsModel.skippedLoader` 允许注入测试/预览加载器而不改 APIClient；来源指纹字段集中在 `Source`，若后续核心增加可选结果版本只需扩展该比较点。
+
+## B49-3 第1项 S4/4 — F08 订阅跳过明细分页 UI 与收尾（2026-12-21）
+
+- **基线**：本地 HEAD `1e7f74c`（S3，F08 分页状态机）。本步为 B49-3 第 1 项最后一小步，只做 F08 UI 接线与收尾；未碰 Go、`ci.yml`、F09/F10/U02–U07、键盘用例。
+- **完成内容**：
+  - `UI/PanelDetailView.swift`：订阅详情接入 `SubscriptionsModel.skippedPagination`。进入/切换订阅时通过 `.task(id: name)` 调 `loadSkippedDetail(subscription:)` 首取 50 条；“刷新”成功后重取首页。展示“已显示 n / total”（`subscription.skipped.shown_count`，仅在已刷新且有来源时显示）。明细条目保留原始编号 `#\(entry.item)`（`subscription.skipped.item.<n>` 标识）。有更多页且无页错误时显示“加载下一页”（`subscription.skipped.next_page`，加载中禁用防重复）；页失败时页尾显示错误与“重试”（`subscription.skipped.retry`），已读条目保留。空态区分“暂无刷新结果”（`detail.subscription.no_refresh_result`）与“没有跳过的条目”（既有 `detail.subscription.no_skipped`）。首屏加载失败也给出重试入口。
+  - `Resources/Localizable.xcstrings`：新增 `detail.subscription.no_refresh_result`、`detail.subscription.shown_count`、`detail.subscription.next_page`、`detail.subscription.retry`、`detail.subscription.page_error` 五个键，中英文成对，格式参数 `%@` 数量一致；总键数 322。
+  - `MelonARCUITests/PanelNavigationUITests.swift`：新增 `testSubscriptionSkippedDetailExposesPagingControls()`。该用例不依赖键盘导航；在订阅面板找到任一订阅行则点击进入详情，断言刷新按钮与分页/空态标识之一出现（`shown_count`/`no_refresh_result`/`empty`/`page_error`），若出现 `shown_count` 校验文案含数量分隔（`/`/`of`/`显示`），若出现下一页按钮校验可点或已禁用。若夹具无订阅行则 `XCTSkip`（不硬失败）。
+- **关键决策及理由**：
+  - UI 只读 `SubscriptionSkippedPagination` 状态与 `SubscriptionsModel` 既有加载方法，不在视图里计算偏移/代次；单飞由模型层 `beginLoadingMore/beginRetry` 保证，按钮同时以 `isLoadingMore` 禁用作双保险。
+  - 切换订阅用 SwiftUI `.task(id: name)` 触发新代次首取，旧页晚到由 S3 代次逻辑丢弃；主动刷新后显式重取首页，满足“刷新后首屏与总数一致”的状态机契约。
+  - 两种空态分开展示：`showsNoRefreshResult`（`refreshed == false`）与 `showsNoSkippedEntries`（`refreshed == true && total == 0`），避免把“还没刷新”误报成“零条跳过”。
+  - 夹具限制如实处理：现有 UI 测试夹具没有“2 有效 + 55 跳过”的订阅明细构造入口（PanelNavigationUITests 只做导航/表单几何/默认路由确认），本步不伪造必红数据断言；新增用例验证 CI 可见的分页控件标识/状态暴露。55 条分页、#57 原始编号可达、连续下一页/重试/刷新代次丢弃旧页等核心行为已由 S3 的 `APIModelsTests`（8 项）在 Linux harness 与 CI 单测目标覆盖。
+  - 苹果原生优先：列表/详情沿用 SwiftUI `List` + `Section` + `.task(id:)`（SwiftUI 生命周期任务，随标识变化自动取消/重启，符合官方“在视图出现时执行异步工作并在输入变化时重新触发”的语义）；稳定标识用 `accessibilityIdentifier(_:)`；无障碍元素不引入自定义控件。官方参考：developer.apple.com/documentation/swiftui/view/task(id:priority:_:)、/documentation/swiftui/view/accessibilityidentifier(_:)。
+- **当前状态与实跑结果**：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse`：`UI/PanelDetailView.swift UI/PanelViews.swift Services/PanelModels.swift Services/APIModels.swift UI/Formatting.swift UI/Localization.swift Services/APIClient.swift Services/APIAddress.swift Services/ProxyDraft.swift Services/ShellPaths.swift Services/ShellSettings.swift` 通过（无输出）。`swiftc -swift-version 5 -parse MelonARCUITests/PanelNavigationUITests.swift` 通过（无输出）；XCUITest 文件本机无 Xcode 模块，仅语法 parse。
+  - `python3 apps/macos/scripts/check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源）。
+  - `python3 apps/macos/scripts/check-strings.py` 通过（322 键、220 字面引用、2 语言；既有 note 未变）。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：95 项执行，94 过 / 1 败；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 为已知 Linux Foundation 行为差异（非产品 bug，与基线一致）。
+  - `git diff --check` 干净。命名红线 grep（改动文件）无命中。
+  - 本机无 Xcode/SwiftUI 运行环境，未做 UI 真机/模拟器验证；新增 UI 用例未本地执行。完整单元/UI 测试由推送后 macOS CI 验证。
+- **B49-3 第 1 项完成状态汇总（F07 + F08，四小步）**：
+  - S1 `75d2d87`：F07 后端 `can_select` 能力位（Go，select-only）。
+  - S2 `f4982f6`：F07 Swift 模型/UI/文案（`supportsManualSelection`、自动组只读、`not_selectable` 刷新）。
+  - S3 `1e7f74c`：F08 分页状态机（`SubscriptionSkippedPagination`、代次/单飞/来源指纹/重试，8 项模型测试）。
+  - S4（本提交）：F08 详情 UI 接线、分页控件/空态/原始编号展示、UI 用例（夹具受限时标识断言）。
+  - 遗留：推送后 CI 验证（Go + macOS 单测/UI 测试）；UI 用例“2 有效 + 55 跳过滚动到 #57 且刷新后首屏一致”仍待夹具支持后补强（当前夹具无该构造入口，已用标识断言兜底）；键盘导航相关验收仍待 GPT 定夺，不在本项内改 ci.yml。
+- **遗留与下一步**：不推送、不建标签、不发布；等快照推送后 5 分钟查 CI。下一步按 B49-3 计划继续 F09/F10/U02–U07 中用户/GPT 指定项。
+- **扩展点**：订阅详情分页 UI 完全消费 `SubscriptionSkippedPagination`/`SubscriptionsModel`，后续若核心增加可选结果版本只需扩展 `Source` 指纹与对应测试；分页控件标识（`subscription.skipped.*`）稳定，可供后续 UI 测试或辅助功能复用；面板数量/协议清单未写死。

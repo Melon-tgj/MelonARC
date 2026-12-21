@@ -150,6 +150,11 @@ final class PoliciesModel: BoundedPanelModel {
         policies = values
     }
 
+    static func shouldRefreshAfterSelectionError(_ error: Error) -> Bool {
+        guard let apiError = error as? APIError else { return false }
+        return PolicyView.shouldRefreshAfterSelectionErrorCode(apiError.code)
+    }
+
     func select(group: String, member: String) async throws {
         guard let api else { return }
         clearWriteFailure()
@@ -157,6 +162,9 @@ final class PoliciesModel: BoundedPanelModel {
             _ = try await api.selectPolicy(group: group, member: member)
             refresh(force: true)
         } catch {
+            if Self.shouldRefreshAfterSelectionError(error) {
+                refresh(force: true)
+            }
             recordWriteFailure(error)
             throw error
         }
@@ -208,17 +216,21 @@ struct SubscriptionRefreshRecord: Equatable {
 
 final class SubscriptionsModel: BoundedPanelModel {
     typealias RefreshLoader = (String) async throws -> SubscriptionRefreshView
+    typealias SkippedLoader = (String, Int, Int) async throws -> SubscriptionSkippedView
 
     @Published private(set) var subscriptions: [SubscriptionView] = []
     @Published private(set) var refreshing: Set<String> = []
     @Published private(set) var results: [String: SubscriptionRefreshRecord] = [:]
     @Published private(set) var lastCreatedName: String?
     @Published private(set) var creating = false
+    @Published private(set) var skippedPagination = SubscriptionSkippedPagination()
 
     private let refreshLoader: RefreshLoader?
+    private let skippedLoader: SkippedLoader?
 
-    init(client: APIClient?, refreshLoader: RefreshLoader? = nil) {
+    init(client: APIClient?, refreshLoader: RefreshLoader? = nil, skippedLoader: SkippedLoader? = nil) {
         self.refreshLoader = refreshLoader
+        self.skippedLoader = skippedLoader
         super.init(client: client)
     }
 
@@ -334,6 +346,59 @@ final class SubscriptionsModel: BoundedPanelModel {
             }
             recordWriteFailure(error)
             throw error
+        }
+    }
+
+    func loadSkippedDetail(subscription name: String) {
+        let generation = skippedPagination.beginLoadingFirst(subscription: name)
+        fetchSkippedPage(name: name, offset: 0, generation: generation)
+    }
+
+    func loadMoreSkippedDetail() {
+        guard let generation = skippedPagination.beginLoadingMore() else { return }
+        let name = skippedPagination.subscription
+        let offset = skippedPagination.nextOffset
+        fetchSkippedPage(name: name, offset: offset, generation: generation)
+    }
+
+    func retrySkippedDetail() {
+        guard let generation = skippedPagination.beginRetry() else { return }
+        let name = skippedPagination.subscription
+        let offset = skippedPagination.nextOffset
+        fetchSkippedPage(name: name, offset: offset, generation: generation)
+    }
+
+    private func fetchSkippedPage(name: String, offset: Int, generation: Int) {
+        guard let api else {
+            let error = APIError.unreachable("the API client is not available")
+            skippedPagination.fail(error, generation: generation)
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let view: SubscriptionSkippedView
+                if let loader = self.skippedLoader {
+                    view = try await loader(name, offset, SubscriptionSkippedPagination.pageSize)
+                } else {
+                    view = try await api.subscriptionSkipped(name, offset: offset, limit: SubscriptionSkippedPagination.pageSize)
+                }
+                await MainActor.run {
+                    let result = self.skippedPagination.receive(view, generation: generation)
+                    if result == .sourceChanged {
+                        self.loadSkippedDetail(subscription: name)
+                    }
+                }
+            } catch let error as APIError {
+                await MainActor.run {
+                    self.skippedPagination.fail(error, generation: generation)
+                }
+            } catch {
+                let error = APIError.unreachable(error.localizedDescription)
+                await MainActor.run {
+                    self.skippedPagination.fail(error, generation: generation)
+                }
+            }
         }
     }
 }

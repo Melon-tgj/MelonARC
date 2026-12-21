@@ -305,4 +305,50 @@ final class PanelNavigationUITests: XCTestCase {
         cancel.click()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 3))
     }
+
+    func testSubscriptionSkippedDetailExposesPagingControls() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("subscriptions", in: app)
+
+        // The shared UI-test fixture does not provision a subscription with
+        // 2 valid + 55 skipped entries, so this asserts stable pagination
+        // identifiers/states when a real row exists instead of fabricating data.
+        let candidate = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'subscriptions.row.'"))
+            .firstMatch
+        guard candidate.waitForExistence(timeout: 5) else {
+            throw XCTSkip("no subscription row is exposed in this fixture")
+        }
+        candidate.click()
+
+        let refresh = element("subscription.skipped.refresh", in: app)
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+
+        let shown = element("subscription.skipped.shown_count", in: app)
+        let noRefresh = element("subscription.skipped.no_refresh_result", in: app)
+        let empty = element("subscription.skipped.empty", in: app)
+        let loading = element("subscription.skipped.loading", in: app)
+        let pageError = element("subscription.skipped.page_error", in: app)
+        let nextPage = element("subscription.skipped.next_page", in: app)
+
+        let deadline = Date().addingTimeInterval(10)
+        var sawState = false
+        while Date() < deadline {
+            if shown.exists || noRefresh.exists || empty.exists || pageError.exists {
+                sawState = true
+                break
+            }
+            if !loading.exists { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(sawState, "expected a skipped-detail state identifier to appear")
+
+        if shown.exists {
+            XCTAssertTrue(shown.label.contains("/") || shown.label.contains("of") || shown.label.contains("显示"))
+        }
+        if nextPage.exists {
+            XCTAssertTrue(nextPage.isHittable || !nextPage.isEnabled)
+        }
+    }
 }

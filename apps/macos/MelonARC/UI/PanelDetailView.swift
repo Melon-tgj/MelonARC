@@ -79,39 +79,62 @@ private struct PolicyDetailView: View {
     var body: some View {
         Group {
             if let group = model.policies.first(where: { $0.name == name }) {
-                List(group.members) { member in
-                    let state = member.probeState
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: policyDetailSymbol(for: state))
-                            .foregroundStyle(policyDetailColor(for: state))
-                            .accessibilityLabel(Text(member.accessibilityLabel))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(member.name)
-                            Text(policyDetailStatus(for: member))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if let error = member.error, !error.isEmpty, state == .failed {
-                                Text(error)
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if state != .unchecked, member.hasLatency {
-                                Text(Formatting.latency(member.latencyMs))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let checkedAt = member.checkedAt, !checkedAt.isEmpty {
-                                Text(checkedAt)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
+                List {
+                    Section {
+                        InfoRow(
+                            titleKey: "detail.policy.mode",
+                            value: policyModeText(group),
+                            labelWidth: 120
+                        )
+                        InfoRow(
+                            titleKey: "detail.policy.current",
+                            value: group.active,
+                            labelWidth: 120
+                        )
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text(member.accessibilityLabel))
+                    Section {
+                        ForEach(group.members) { member in
+                            let state = member.probeState
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: policyDetailSymbol(for: state))
+                                    .foregroundStyle(policyDetailColor(for: state))
+                                    .accessibilityLabel(Text(member.accessibilityLabel))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(member.name)
+                                    Text(policyDetailStatus(for: member))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    if let error = member.error, !error.isEmpty, state == .failed {
+                                        Text(error)
+                                            .font(.caption)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    if member.name == group.active {
+                                        Text(Localization.text("policies.active"))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if state != .unchecked, member.hasLatency {
+                                        Text(Formatting.latency(member.latencyMs))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let checkedAt = member.checkedAt, !checkedAt.isEmpty {
+                                        Text(checkedAt)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(Text(member.accessibilityLabel))
+                        }
+                    } header: {
+                        Text(Localization.text("detail.policy.members"))
+                    }
                 }
                 .listStyle(.inset)
             } else {
@@ -122,15 +145,19 @@ private struct PolicyDetailView: View {
         }
         .navigationTitle(name)
     }
+
+    private func policyModeText(_ group: PolicyView) -> String {
+        if group.supportsManualSelection {
+            return Localization.text("detail.policy.mode.manual")
+        }
+        return Localization.text("detail.policy.mode.automatic")
+    }
 }
 
 private struct SubscriptionDetailView: View {
     let name: String
     @ObservedObject var model: SubscriptionsModel
 
-    @State private var detail: SubscriptionSkippedView?
-    @State private var failure: APIError?
-    @State private var loading = true
     @State private var refreshing = false
 
     var body: some View {
@@ -179,56 +206,105 @@ private struct SubscriptionDetailView: View {
                     }
                 }
                 .disabled(refreshing || model.result(for: name)?.phase == .refreshing)
+                .accessibilityIdentifier("subscription.skipped.refresh")
             } header: {
                 Text(Localization.text("detail.subscription.summary"))
             }
             Section {
-                if loading {
-                    ProgressView(Localization.text("panel.state.loading"))
-                } else if let failure {
-                    Text(Localization.format("panel.error", Localization.text("error.\(failure.code)")))
-                        .foregroundStyle(.red)
-                } else if let detail, !detail.skipped.isEmpty {
-                    ForEach(detail.skipped, id: \.item) { entry in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("#\(entry.item)")
-                                .foregroundStyle(.tertiary)
-                            Text(entry.reason)
-                                .font(.caption)
-                        }
-                    }
-                } else {
-                    Text(Localization.text("detail.subscription.no_skipped"))
-                        .foregroundStyle(.secondary)
-                }
+                skippedContent
             } header: {
-                Text(Localization.text("detail.subscription.skipped"))
+                HStack {
+                    Text(Localization.text("detail.subscription.skipped"))
+                    Spacer()
+                    if model.skippedPagination.hasLoadedFirstPage, model.skippedPagination.source?.refreshed == true {
+                        Text(Localization.format(
+                            "detail.subscription.shown_count",
+                            String(model.skippedPagination.shown),
+                            String(model.skippedPagination.total)
+                        ))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subscription.skipped.shown_count")
+                    }
+                }
             }
         }
         .listStyle(.inset)
         .navigationTitle(name)
-        .task { await load() }
+        .task(id: name) {
+            model.loadSkippedDetail(subscription: name)
+        }
     }
 
-    private func load() async {
-        guard let client = model.api else { return }
-        loading = true
-        failure = nil
-        do {
-            let value = try await client.subscriptionSkipped(name, offset: 0, limit: 50)
-            await MainActor.run {
-                detail = value
-                loading = false
+    @ViewBuilder
+    private var skippedContent: some View {
+        let pagination = model.skippedPagination
+        if pagination.isLoadingFirst && !pagination.hasLoadedFirstPage {
+            ProgressView(Localization.text("panel.state.loading"))
+                .accessibilityIdentifier("subscription.skipped.loading")
+        } else if pagination.showsNoRefreshResult {
+            Text(Localization.text("detail.subscription.no_refresh_result"))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("subscription.skipped.no_refresh_result")
+        } else if pagination.showsNoSkippedEntries {
+            Text(Localization.text("detail.subscription.no_skipped"))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("subscription.skipped.empty")
+        } else if !pagination.hasLoadedFirstPage, let failure = pagination.currentPageFailure {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(Localization.format("panel.error", Localization.errorText(failure.code)))
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("subscription.skipped.page_error")
+                Button {
+                    model.retrySkippedDetail()
+                } label: {
+                    Text(Localization.text("detail.subscription.retry"))
+                }
+                .accessibilityIdentifier("subscription.skipped.retry")
             }
-        } catch let error as APIError {
-            await MainActor.run {
-                failure = error
-                loading = false
+        } else {
+            ForEach(pagination.entries, id: \.item) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("#\(entry.item)")
+                        .foregroundStyle(.tertiary)
+                        .accessibilityIdentifier("subscription.skipped.item.\(entry.item)")
+                    Text(entry.reason)
+                        .font(.caption)
+                }
             }
-        } catch {
-            await MainActor.run {
-                failure = .unreachable(error.localizedDescription)
-                loading = false
+
+            if let failure = pagination.currentPageFailure {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Localization.format("detail.subscription.page_error", Localization.errorText(failure.code)))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("subscription.skipped.page_error")
+                    if let detail = Formatting.redactedDetail(failure.detail) {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        model.retrySkippedDetail()
+                    } label: {
+                        Text(Localization.text("detail.subscription.retry"))
+                    }
+                    .accessibilityIdentifier("subscription.skipped.retry")
+                }
+            }
+
+            if pagination.hasMore && !pagination.hasPageFailure {
+                Button {
+                    model.loadMoreSkippedDetail()
+                } label: {
+                    if pagination.isLoadingMore {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text(Localization.text("detail.subscription.next_page"))
+                    }
+                }
+                .disabled(pagination.isLoadingMore)
+                .accessibilityIdentifier("subscription.skipped.next_page")
             }
         }
     }
@@ -237,7 +313,7 @@ private struct SubscriptionDetailView: View {
         refreshing = true
         do {
             try await model.refreshNow(name)
-            await load()
+            model.loadSkippedDetail(subscription: name)
         } catch {
             model.recordWriteFailure(error)
         }

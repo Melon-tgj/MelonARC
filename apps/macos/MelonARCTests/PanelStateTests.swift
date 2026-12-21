@@ -41,6 +41,11 @@ final class PanelStateTests: XCTestCase {
         XCTAssertNil(object?["interval_seconds"])
     }
 
+    func testPolicySelectionRefreshDecisionForNotSelectable() {
+        XCTAssertTrue(PolicyView.shouldRefreshAfterSelectionErrorCode("not_selectable"))
+        XCTAssertFalse(PolicyView.shouldRefreshAfterSelectionErrorCode("unknown_policy"))
+    }
+
     func testSubscriptionRefreshResultsAreTrackedPerName() async throws {
         let client = APIClient(
             address: APIAddress(host: "127.0.0.1", port: 7946),

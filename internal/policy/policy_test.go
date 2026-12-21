@@ -28,6 +28,23 @@ func (f *fakeProber) Probe(ctx context.Context, member string) (time.Duration, e
 	return d, nil
 }
 
+func TestKindCanSelect(t *testing.T) {
+	tests := []struct {
+		kind Kind
+		want bool
+	}{
+		{KindSelect, true},
+		{KindURLTest, false},
+		{KindFallback, false},
+		{Kind("unknown"), false},
+	}
+	for _, tc := range tests {
+		if got := tc.kind.CanSelect(); got != tc.want {
+			t.Errorf("%q.CanSelect() = %t, want %t", tc.kind, got, tc.want)
+		}
+	}
+}
+
 func TestNewSelect(t *testing.T) {
 	g, err := NewSelect("Proxy", []string{"a", "b", "c"}, "")
 	if err != nil {
