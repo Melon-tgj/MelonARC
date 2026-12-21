@@ -160,6 +160,14 @@ private struct SubscriptionDetailView: View {
 
     @State private var refreshing = false
 
+    private var shownCountText: String {
+        Localization.format(
+            "detail.subscription.shown_count",
+            String(model.skippedPagination.shown),
+            String(model.skippedPagination.total)
+        )
+    }
+
     var body: some View {
         List {
             Section {
@@ -217,14 +225,14 @@ private struct SubscriptionDetailView: View {
                     Text(Localization.text("detail.subscription.skipped"))
                     Spacer()
                     if model.skippedPagination.hasLoadedFirstPage, model.skippedPagination.source?.refreshed == true {
-                        Text(Localization.format(
-                            "detail.subscription.shown_count",
-                            String(model.skippedPagination.shown),
-                            String(model.skippedPagination.total)
-                        ))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("subscription.skipped.shown_count")
+                        // Merged into one accessibility element for the same
+                        // reason as rules.shown_count in PanelViews.
+                        Text(shownCountText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(shownCountText)
+                            .accessibilityIdentifier("subscription.skipped.shown_count")
                     }
                 }
             }

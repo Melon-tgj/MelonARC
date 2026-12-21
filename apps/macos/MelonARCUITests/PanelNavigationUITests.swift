@@ -325,7 +325,7 @@ final class PanelNavigationUITests: XCTestCase {
         let refresh = element("subscription.skipped.refresh", in: app)
         XCTAssertTrue(refresh.waitForExistence(timeout: 5))
 
-        let shown = app.staticTexts["subscription.skipped.shown_count"]
+        let shown = element("subscription.skipped.shown_count", in: app)
         let noRefresh = element("subscription.skipped.no_refresh_result", in: app)
         let empty = element("subscription.skipped.empty", in: app)
         let loading = element("subscription.skipped.loading", in: app)
@@ -361,7 +361,7 @@ final class PanelNavigationUITests: XCTestCase {
         // with more than one window, so this asserts stable pagination
         // identifiers/states when the panel exposes them instead of
         // fabricating data or requiring a particular page size.
-        let shown = app.staticTexts["rules.shown_count"]
+        let shown = element("rules.shown_count", in: app)
         let nextPage = element("rules.next_page", in: app)
         let retry = element("rules.retry", in: app)
         let pageError = element("rules.page_error", in: app)

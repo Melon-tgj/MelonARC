@@ -8638,3 +8638,10 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **失败定位**：推送后 CI #61 macOS job 仅 1 个失败，`testRulesPanelExposesPagingControls` 第 384 行 `shown.label` 内容断言（4.935 秒）；单元测试 141 个 0 失败。控件存在（未走 XCTSkip），但经 `descendants(matching: .any)` 命中的元素 label 不含分页文案——SwiftUI 文本的可访问性元素类型为 staticText，通用查询命中的是容器元素。
 - **修复**：`rules.shown_count` 与同类 `subscription.skipped.shown_count` 改用 `app.staticTexts[...]` 精确查询（与本文件既有 staticTexts label 断言写法一致），不加 label/value 兜底逻辑，符合代码精简原则（失效代码修对或移除，不层层 fallback）。
 - **验证**：见提交记录；UI 用例本机无 Xcode 未执行，推送后 CI 实跑确认。
+
+## CI #62 修复 — shown_count 重复可访问性元素（2026-12-21）
+
+- **失败定位**：CI #62 同一用例第二轮失败，第 384 行 `Multiple matching elements found for "rules.shown_count" StaticText`；单元测试 141 个 0 失败，UI 测试 10 个 4 跳过 1 失败。核查产品源码：`rules.shown_count` 标识全仓只挂一处（`RulesView` 页眉一个 `Text`），`RulesView` 只在 `RootView.panelContent` 实例化一次，主窗口是单例 `Window` 而非 `WindowGroup`——产品层没有重复渲染或重复挂标识。重复来自 macOS 上裸 `Text` 的可访问性表示：同一文本暴露多个带相同标识的 staticText 元素，`staticTexts[标识]` 因此多重命中，VoiceOver 也会重复播报。
+- **修复（根源去除，不加 fallback）**：`rules.shown_count` 与同类 `subscription.skipped.shown_count` 两个页眉文本改为单个合并可访问性元素（`accessibilityElement(children: .ignore)` + 显式 `accessibilityLabel` 为同一文案 + 原标识），文本抽为 `shownCountText` 计算属性供显示与 label 共用，避免两份格式化代码漂移。测试侧两处查询回到本文件既有的 `element(_:in:)` 辅助（`descendants(matching: .any)` + 标识），断言合并后唯一元素的 label 内容；没有用 `firstMatch` 糊弄多重命中，也没有加 label/value 兜底分支。
+- **验证**：`check-project.py` 174 对象通过；`check-strings.py` 328 键 / 226 字面引用 / 2 语言通过；改动三文件 `swiftc -parse` 通过；Linux harness 107 项 / 106 过 / 1 败，与基线一致（唯一失败为已知 Linux Foundation 差异）；`git diff --check` 干净；改动文件命名红线 grep 零命中。本机无 Xcode，UI 用例未真机执行，推送后由 CI 实跑确认合并元素后标识唯一且 label 含分页文案。
+- **提交范围**：`PanelViews.swift`、`PanelDetailView.swift`、`PanelNavigationUITests.swift` 与本记录；工作树中 F10 S1 的未提交 Go 改动未触碰、不在本提交内。只本地提交、不推送，等用户确认后推送并查 CI。

@@ -599,6 +599,14 @@ struct RulesView: View {
         return (1...3).contains(model.rules.count)
     }
 
+    private var shownCountText: String {
+        Localization.format(
+            "rules.shown_count",
+            String(model.rulePagination.shown),
+            String(model.rulePagination.total)
+        )
+    }
+
     /// A retry of the first read goes through the pagination model, which does
     /// not own the bounded model's phase. Once its rows are back the list has
     /// to be shown again; an empty table still uses the existing empty state.
@@ -616,14 +624,16 @@ struct RulesView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if model.rulePagination.hasLoadedFirstPage {
-                    Text(Localization.format(
-                        "rules.shown_count",
-                        String(model.rulePagination.shown),
-                        String(model.rulePagination.total)
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("rules.shown_count")
+                    // One merged accessibility element: a bare Text exposes
+                    // duplicate static-text elements carrying the same
+                    // identifier on macOS, which breaks identifier lookup
+                    // and double-announces in VoiceOver.
+                    Text(shownCountText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(shownCountText)
+                        .accessibilityIdentifier("rules.shown_count")
                 }
             }
             .padding(.bottom, LayoutMetrics.headerGap)
