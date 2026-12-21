@@ -1297,18 +1297,114 @@
         }
       }
     },
-    "rules.shown": {
+    "rules.shown_count": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Showing %@"
+            "value": "Showing %@ of %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已显示 %@ 条"
+            "value": "已显示 %@ / %@"
+          }
+        }
+      }
+    },
+    "rules.next_page": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load next page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载下一页"
+          }
+        }
+      }
+    },
+    "rules.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
+    "rules.page_error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load this page: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载此页：%@"
+          }
+        }
+      }
+    },
+    "rules.paging_unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This core cannot page through rules; only the loaded range is shown."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前核心不支持规则分页，仅显示已取范围。"
+          }
+        }
+      }
+    },
+    "policies.limit_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing up to %@ policy groups."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多显示 %@ 个策略组。"
+          }
+        }
+      }
+    },
+    "subscriptions.limit_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing up to %@ subscriptions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多显示 %@ 个订阅。"
           }
         }
       }

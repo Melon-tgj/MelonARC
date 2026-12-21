@@ -37,6 +37,14 @@ enum APIEndpoint: String, CaseIterable {
     static func subscriptionSkipped(_ name: String, offset: Int, limit: Int) -> String {
         "/v1/subscriptions/\(escapedSegment(name))/skipped?offset=\(offset)&limit=\(limit)"
     }
+
+    /// A rules window. The first page keeps the historical `?limit=` shape so a
+    /// core that does not understand `offset` sees exactly the old request;
+    /// later pages add the zero-based global offset the core echoes back.
+    static func rules(limit: Int, offset: Int = 0) -> String {
+        guard offset > 0 else { return "/v1/rules?limit=\(limit)" }
+        return "/v1/rules?offset=\(offset)&limit=\(limit)"
+    }
 }
 
 enum TransportFailure: String, Equatable {
@@ -188,8 +196,8 @@ final class APIClient {
         return envelope.policies
     }
 
-    func rules(limit: Int) async throws -> RulePage {
-        try await send(.get, APIEndpoint.rules.rawValue + "?limit=\(limit)")
+    func rules(limit: Int, offset: Int = 0) async throws -> RulePage {
+        try await send(.get, APIEndpoint.rules(limit: limit, offset: offset))
     }
 
     func subscriptions() async throws -> SubscriptionListView {

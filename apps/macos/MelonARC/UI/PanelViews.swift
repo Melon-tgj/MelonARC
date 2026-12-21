@@ -300,6 +300,13 @@ struct PoliciesView: View {
                                 .modifier(PanelRowInsets())
                             }
                         }
+                        if model.policies.count >= model.pageSize {
+                            Text(Localization.format("policies.limit_hint", String(model.pageSize)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("policies.limit_hint")
+                                .modifier(PanelRowInsets())
+                        }
                     }
                 },
                 actions: {
@@ -555,6 +562,13 @@ struct SubscriptionsView: View {
                             }
                             .modifier(PanelRowInsets())
                         }
+                        if model.subscriptions.count >= model.pageSize {
+                            Text(Localization.format("subscriptions.limit_hint", String(model.pageSize)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("subscriptions.limit_hint")
+                                .modifier(PanelRowInsets())
+                        }
                     }
                 },
                 actions: {
@@ -581,8 +595,18 @@ struct RulesView: View {
     @ObservedObject var model: RulesModel
 
     private var shortList: Bool {
-        guard case .loaded = model.phase else { return false }
+        guard case .loaded = visiblePhase else { return false }
         return (1...3).contains(model.rules.count)
+    }
+
+    /// A retry of the first read goes through the pagination model, which does
+    /// not own the bounded model's phase. Once its rows are back the list has
+    /// to be shown again; an empty table still uses the existing empty state.
+    private var visiblePhase: PanelLoadPhase {
+        let pagination = model.rulePagination
+        if pagination.hasLoadedFirstPage, !pagination.rules.isEmpty { return .loaded }
+        if pagination.isLoadingFirst, !pagination.hasLoadedFirstPage { return .loading }
+        return model.phase
     }
 
     var body: some View {
@@ -591,19 +615,24 @@ struct RulesView: View {
                 Text(Localization.format("rules.total", String(model.total)))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if model.rules.count < model.total {
-                    Text(Localization.format("rules.shown", String(model.rules.count)))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if model.rulePagination.hasLoadedFirstPage {
+                    Text(Localization.format(
+                        "rules.shown_count",
+                        String(model.rulePagination.shown),
+                        String(model.rulePagination.total)
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("rules.shown_count")
                 }
             }
             .padding(.bottom, LayoutMetrics.headerGap)
             PanelStateView(
-                phase: model.phase,
+                phase: visiblePhase,
                 titleKey: "rules.empty.title",
                 descriptionKey: "rules.empty.description",
                 symbol: "list.bullet",
-                retry: { model.refresh(force: true) },
+                retry: { retryFirstPage() },
                 content: {
                     PanelList(short: shortList) {
                         ForEach(model.rules) { rule in
@@ -645,6 +674,7 @@ struct RulesView: View {
                             }
                             .modifier(PanelRowInsets())
                         }
+                        paginationFooter
                     }
                 },
                 actions: { EmptyView() }
@@ -653,6 +683,66 @@ struct RulesView: View {
                 .padding(.top, LayoutMetrics.statusGap)
         }
         .navigationTitle(Text("panel.rules.title"))
+    }
+
+    /// Page-tail controls stay inside the same list as the rows, so a failed
+    /// page never replaces what was already read. The first read itself keeps
+    /// the bounded model's window (`RulePagination.pageSize`), and the view
+    /// only renders the state machine's decision.
+    @ViewBuilder
+    private var paginationFooter: some View {
+        let pagination = model.rulePagination
+        if let failure = pagination.currentPageFailure {
+            VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
+                Text(Localization.format("rules.page_error", Localization.errorText(failure.code)))
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("rules.page_error")
+                if let detail = Formatting.redactedDetail(failure.detail) {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    Task { try? await model.retryRules() }
+                } label: {
+                    Text(Localization.text("rules.retry"))
+                }
+                .disabled(pagination.isLoadingFirst || pagination.isLoadingMore)
+                .accessibilityIdentifier("rules.retry")
+            }
+            .padding(.vertical, LayoutMetrics.rowInsetY)
+        } else if pagination.showsLimitedRange {
+            Text(Localization.text("rules.paging_unavailable"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("rules.paging_unavailable")
+                .padding(.vertical, LayoutMetrics.rowInsetY)
+        } else if pagination.hasMore {
+            Button {
+                Task { try? await model.loadMoreRules() }
+            } label: {
+                if pagination.isLoadingMore {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(Localization.text("rules.next_page"))
+                }
+            }
+            .disabled(pagination.isLoadingMore)
+            .accessibilityIdentifier("rules.next_page")
+            .padding(.vertical, LayoutMetrics.rowInsetY)
+        }
+    }
+
+    /// The state view's retry covers the first read, where no rows exist to
+    /// keep; repeat only that failed window through the model's retry entry.
+    private func retryFirstPage() {
+        let pagination = model.rulePagination
+        if !pagination.hasLoadedFirstPage, pagination.hasPageFailure {
+            Task { try? await model.retryRules() }
+        } else {
+            model.refresh(force: true)
+        }
     }
 }
 

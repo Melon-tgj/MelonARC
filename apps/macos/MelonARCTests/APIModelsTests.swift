@@ -497,4 +497,217 @@ final class APIModelsTests: XCTestCase {
         XCTAssertTrue(state.isLoadingFirst)
         XCTAssertNil(state.currentPageFailure)
     }
+
+    // MARK: - Rule pagination
+
+    private func rule(_ index: Int, type: String = "DOMAIN", target: String = "DIRECT") -> RuleView {
+        RuleView(index: index, type: type, payload: nil, target: target, source: nil, line: nil, noResolve: nil)
+    }
+
+    private func rules(_ indices: [Int]) -> [RuleView] {
+        indices.map { rule($0, type: $0 == 205 ? "FINAL" : "DOMAIN") }
+    }
+
+    private func rulePage(
+        total: Int,
+        offset: Int,
+        limit: Int = RulePagination.pageSize,
+        version: Int? = 1,
+        rules: [RuleView],
+        reportsOffset: Bool = true
+    ) -> RulePage {
+        RulePage(
+            total: total,
+            offset: offset,
+            limit: limit,
+            version: version,
+            rules: rules,
+            reportsOffset: reportsOffset
+        )
+    }
+
+    func testRulePageDecodesOffsetAndSnapshotVersion() throws {
+        let raw = """
+        {"total":206,"offset":200,"limit":200,"version":3,
+         "rules":[{"index":205,"type":"FINAL","target":"DIRECT"}]}
+        """
+        let page = try decoder().decode(RulePage.self, from: Data(raw.utf8))
+        XCTAssertEqual(page.total, 206)
+        XCTAssertEqual(page.offset, 200)
+        XCTAssertEqual(page.limit, 200)
+        XCTAssertEqual(page.version, 3)
+        XCTAssertEqual(page.rules.count, 1)
+        XCTAssertEqual(page.rules.first?.index, 205)
+        XCTAssertEqual(RulePagination.Source(view: page), RulePagination.Source(version: 3, total: 206))
+    }
+
+    func testAnOlderCoreRulePageWithoutOffsetOrVersionStillDecodes() throws {
+        let raw = #"{"total":206,"limit":200,"rules":[]}"#
+        let page = try decoder().decode(RulePage.self, from: Data(raw.utf8))
+        XCTAssertEqual(page.offset, 0)
+        XCTAssertNil(page.version)
+        XCTAssertFalse(page.reportsOffset)
+        XCTAssertEqual(RulePagination.Source(view: page).version, 0)
+        XCTAssertEqual(RulePagination.Source(view: page).total, 206)
+
+        let paged = #"{"total":206,"offset":0,"limit":200,"rules":[]}"#
+        let firstPage = try decoder().decode(RulePage.self, from: Data(paged.utf8))
+        XCTAssertTrue(firstPage.reportsOffset)
+    }
+
+    func testRulePaginationShowsOnlyTheLoadedRangeOnAnOlderCore() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        let applied = state.receive(
+            rulePage(total: 206, offset: 0, version: nil, rules: rules(Array(0..<200)), reportsOffset: false),
+            generation: gen
+        )
+        XCTAssertEqual(applied, .applied)
+        XCTAssertEqual(state.shown, 200)
+        XCTAssertEqual(state.total, 206)
+        XCTAssertFalse(state.supportsPaging)
+        XCTAssertTrue(state.showsLimitedRange)
+        XCTAssertFalse(state.hasMore)
+        XCTAssertNil(state.beginLoadingMore(), "an older core cannot serve a later window")
+
+        _ = state.beginLoadingFirst()
+        XCTAssertTrue(state.supportsPaging, "a new first read may come from a newer core")
+        XCTAssertFalse(state.showsLimitedRange)
+    }
+
+    func testRulePaginationStillPagesWhenTheCoreEchoesOffsetZero() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        let applied = state.receive(
+            rulePage(total: 206, offset: 0, version: nil, rules: rules(Array(0..<200))),
+            generation: gen
+        )
+        XCTAssertEqual(applied, .applied)
+        XCTAssertTrue(state.supportsPaging)
+        XCTAssertFalse(state.showsLimitedRange)
+        XCTAssertTrue(state.hasMore)
+        XCTAssertEqual(state.beginLoadingMore(), gen)
+    }
+
+    func testRulesPathKeepsTheOldLimitOnlyShapeAndAddsOffsetForLaterPages() {
+        XCTAssertEqual(APIEndpoint.rules(limit: 200), "/v1/rules?limit=200")
+        XCTAssertEqual(APIEndpoint.rules(limit: 200, offset: 0), "/v1/rules?limit=200")
+        XCTAssertEqual(APIEndpoint.rules(limit: 200, offset: 200), "/v1/rules?offset=200&limit=200")
+        XCTAssertEqual(APIEndpoint.rules(limit: 1, offset: 205), "/v1/rules?offset=205&limit=1")
+    }
+
+    func testRulePaginationMergesTwoHundredSixRulesWithoutDuplicatesAndReachesFinal() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        let first = state.receive(rulePage(total: 206, offset: 0, rules: rules(Array(0..<200))), generation: gen)
+        XCTAssertEqual(first, .applied)
+        XCTAssertEqual(state.shown, 200)
+        XCTAssertTrue(state.hasMore)
+        XCTAssertEqual(state.nextOffset, 200)
+
+        XCTAssertEqual(state.beginLoadingMore(), gen)
+        let second = state.receive(rulePage(total: 206, offset: 200, rules: rules(Array(200..<206))), generation: gen)
+        XCTAssertEqual(second, .applied)
+        XCTAssertEqual(state.shown, 206)
+        XCTAssertEqual(state.total, 206)
+        XCTAssertEqual(state.rules.map(\.index), Array(0..<206))
+        XCTAssertEqual(state.nextOffset, 206)
+        XCTAssertFalse(state.hasMore)
+        XCTAssertEqual(state.rules.last?.type, "FINAL")
+        XCTAssertEqual(state.rules.last?.index, 205)
+    }
+
+    func testRulePaginationCanReadTheLastRuleDirectlyFromItsOffset() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        let result = state.receive(
+            rulePage(total: 206, offset: 205, limit: 1, rules: rules([205])),
+            generation: gen
+        )
+        XCTAssertEqual(result, .applied)
+        XCTAssertEqual(state.shown, 1)
+        XCTAssertEqual(state.rules.last?.type, "FINAL")
+        XCTAssertEqual(state.nextOffset, 206)
+        XCTAssertFalse(state.hasMore)
+    }
+
+    func testRulePaginationRefusesASecondConcurrentNextPage() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        _ = state.receive(rulePage(total: 206, offset: 0, rules: rules(Array(0..<200))), generation: gen)
+        XCTAssertEqual(state.beginLoadingMore(), gen)
+        XCTAssertNil(state.beginLoadingMore())
+    }
+
+    func testRulePaginationKeepsReadRulesOnPageFailureAndRetriesSuccessfully() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        _ = state.receive(rulePage(total: 206, offset: 0, rules: rules(Array(0..<200))), generation: gen)
+        _ = state.beginLoadingMore()
+        let error = APIError.transport(.timedOut, "timeout")
+        state.fail(error, generation: gen)
+        XCTAssertEqual(state.shown, 200)
+        XCTAssertEqual(state.currentPageFailure, error)
+        XCTAssertTrue(state.hasMore)
+        XCTAssertNil(state.beginLoadingMore(), "a failed page must be retried, not appended to")
+
+        XCTAssertEqual(state.beginRetry(), gen)
+        let applied = state.receive(rulePage(total: 206, offset: 200, rules: rules(Array(200..<206))), generation: gen)
+        XCTAssertEqual(applied, .applied)
+        XCTAssertEqual(state.shown, 206)
+        XCTAssertEqual(state.rules.last?.type, "FINAL")
+        XCTAssertNil(state.currentPageFailure)
+    }
+
+    func testRulePaginationRereadsWhenTheSnapshotVersionChangesAcrossPages() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        _ = state.receive(rulePage(total: 206, offset: 0, version: 1, rules: rules(Array(0..<200))), generation: gen)
+        _ = state.beginLoadingMore()
+        let changed = state.receive(
+            rulePage(total: 206, offset: 200, version: 2, rules: rules(Array(200..<206))),
+            generation: gen
+        )
+        XCTAssertEqual(changed, .sourceChanged)
+        XCTAssertEqual(state.shown, 0)
+        XCTAssertTrue(state.isLoadingFirst)
+        XCTAssertNil(state.currentPageFailure)
+        XCTAssertEqual(state.nextOffset, 0)
+
+        // The model bumps the generation and reads offset 0 again; a late page
+        // from the dropped snapshot must not be appended.
+        let newGen = state.beginLoadingFirst()
+        XCTAssertNotEqual(newGen, gen)
+        let stale = state.receive(
+            rulePage(total: 206, offset: 200, version: 2, rules: rules(Array(200..<206))),
+            generation: gen
+        )
+        XCTAssertEqual(stale, .ignored)
+        XCTAssertEqual(state.shown, 0)
+    }
+
+    func testRulePaginationTreatsATotalChangeAsASourceChangeWithoutAVersion() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        _ = state.receive(rulePage(total: 206, offset: 0, version: nil, rules: rules(Array(0..<200))), generation: gen)
+        _ = state.beginLoadingMore()
+        let changed = state.receive(
+            rulePage(total: 208, offset: 200, version: nil, rules: rules(Array(200..<208))),
+            generation: gen
+        )
+        XCTAssertEqual(changed, .sourceChanged)
+        XCTAssertEqual(state.shown, 0)
+        XCTAssertTrue(state.isLoadingFirst)
+    }
+
+    func testRulePaginationDiscardsAnUnexpectedOffsetAsASourceChange() {
+        var state = RulePagination()
+        let gen = state.beginLoadingFirst()
+        _ = state.receive(rulePage(total: 206, offset: 0, rules: rules(Array(0..<200))), generation: gen)
+        _ = state.beginLoadingMore()
+        let changed = state.receive(rulePage(total: 206, offset: 100, rules: rules(Array(100..<300))), generation: gen)
+        XCTAssertEqual(changed, .sourceChanged)
+        XCTAssertEqual(state.shown, 0)
+        XCTAssertTrue(state.isLoadingFirst)
+    }
 }

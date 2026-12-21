@@ -27,9 +27,6 @@ const tokenBytes = 32
 // handlerTimeout bounds how long a provider call may take.
 const handlerTimeout = 10 * time.Second
 
-// maxRulePage bounds the number of rules a single response carries.
-const maxRulePage = 5000
-
 // Options configures a Server.
 type Options struct {
 	// Addr is the listen address. It must be a loopback address; empty means
@@ -325,14 +322,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
-	limit, err := parseLimit(r.URL.Query().Get("limit"))
+	page, err := ParsePageParams(r.URL.Query(), RulePagePolicy)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), handlerTimeout)
 	defer cancel()
-	writeJSON(w, http.StatusOK, s.provider.Rules(ctx, limit))
+	writeJSON(w, http.StatusOK, s.provider.Rules(ctx, page.Offset, page.Limit))
 }
 
 func (s *Server) handlePolicies(w http.ResponseWriter, r *http.Request) {
@@ -393,28 +390,6 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 		view.Steps = []StepView{}
 	}
 	writeJSON(w, http.StatusOK, view)
-}
-
-// parseLimit reads the optional limit parameter.
-func parseLimit(raw string) (int, error) {
-	return parseLimitWithin(raw, maxRulePage)
-}
-
-// parseLimitWithin reads the optional limit parameter against an endpoint's own
-// maximum, so a request that asks for more than an endpoint can serve is refused
-// with the number it would have been shortened to instead of being cut silently.
-func parseLimitWithin(raw string, max int) (int, error) {
-	if raw == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("limit %q is not a non-negative number", raw)
-	}
-	if n > max {
-		return 0, fmt.Errorf("limit %d is above the maximum of %d", n, max)
-	}
-	return n, nil
 }
 
 // parseExplainRequest validates the classifier inputs.

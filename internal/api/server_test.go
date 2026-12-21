@@ -48,6 +48,7 @@ type fakeProvider struct {
 	lastCreate    SubscriptionCreateRequest
 	lastPreview   DefaultRoutePreviewRequest
 	lastApply     DefaultRouteApplyRequest
+	lastOffset    int
 	lastLimit     int
 	lastReq       ExplainRequest
 	lastFailLimit int
@@ -76,9 +77,18 @@ type historyQuery struct {
 
 func (f *fakeProvider) Status(context.Context) StatusView { return f.status }
 func (f *fakeProvider) Config(context.Context) ConfigView { return f.config }
-func (f *fakeProvider) Rules(_ context.Context, limit int) RuleListView {
+func (f *fakeProvider) Rules(_ context.Context, offset, limit int) RuleListView {
+	f.lastOffset = offset
 	f.lastLimit = limit
-	return f.rules
+	view := f.rules
+	view.Offset = offset
+	view.Limit = limit
+	// Mirror the real provider: a window past the end is an empty page, not an
+	// error, and still carries the real total and the current version.
+	if view.Total > 0 && offset >= view.Total {
+		view.Rules = []RuleView{}
+	}
+	return view
 }
 func (f *fakeProvider) Policies(context.Context) []PolicyView { return f.policies }
 func (f *fakeProvider) Explain(_ context.Context, req ExplainRequest) (ExplainView, error) {
@@ -352,12 +362,35 @@ func TestRulesEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if p.lastLimit != 1 {
-		t.Errorf("provider saw limit %d", p.lastLimit)
+	if p.lastLimit != 1 || p.lastOffset != 0 {
+		t.Errorf("provider saw offset=%d limit=%d", p.lastOffset, p.lastLimit)
 	}
 	body := decode[RuleListView](t, rec)
 	if body.Total != 2 || len(body.Rules) != 1 || body.Rules[0].Payload != "a.example.com" {
 		t.Fatalf("rules = %+v", body)
+	}
+	// Old callers do not send offset; the response still carries offset 0 so a
+	// paged client can read it without a special case. Version 0 is omitted so
+	// the initial snapshot keeps the old wire shape.
+	if body.Offset != 0 || body.Version != 0 {
+		t.Fatalf("offset = %d version = %d", body.Offset, body.Version)
+	}
+	if strings.Contains(rec.Body.String(), `"version"`) {
+		t.Fatalf("version 0 must be omitted: %s", rec.Body.String())
+	}
+	if body.Total != 2 || body.Limit != 1 {
+		t.Fatalf("total = %d limit = %d", body.Total, body.Limit)
+	}
+
+	// No offset and no limit is still the old call; only the shared policy
+	// decides the default page size.
+	rec = request(t, s, http.MethodGet, "/v1/rules", "test-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if p.lastOffset != 0 || p.lastLimit != RulePagePolicy.DefaultLimit {
+		t.Fatalf("provider saw offset=%d limit=%d, want 0/%d",
+			p.lastOffset, p.lastLimit, RulePagePolicy.DefaultLimit)
 	}
 
 	for _, bad := range []string{"-1", "abc", "999999"} {
@@ -365,6 +398,83 @@ func TestRulesEndpoint(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("limit=%s gave %d, want 400", bad, rec.Code)
 		}
+	}
+}
+
+func TestRulesEndpointOffset(t *testing.T) {
+	p := &fakeProvider{rules: RuleListView{
+		Total:   206,
+		Offset:  200,
+		Limit:   200,
+		Version: 7,
+		Rules:   []RuleView{{Index: 200, Type: "FINAL", Target: "DIRECT"}},
+	}}
+	s := newTestServer(t, p)
+
+	rec := request(t, s, http.MethodGet, "/v1/rules?offset=200&limit=200", "test-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if p.lastOffset != 200 || p.lastLimit != 200 {
+		t.Fatalf("provider saw offset=%d limit=%d", p.lastOffset, p.lastLimit)
+	}
+	body := decode[RuleListView](t, rec)
+	if body.Total != 206 || body.Offset != 200 || body.Limit != 200 || body.Version != 7 {
+		t.Fatalf("rules = %+v", body)
+	}
+	if len(body.Rules) != 1 || body.Rules[0].Index != 200 || body.Rules[0].Type != "FINAL" {
+		t.Fatalf("rules = %+v", body.Rules)
+	}
+	if !strings.Contains(rec.Body.String(), `"version":7`) {
+		t.Fatalf("snapshot version not on the wire: %s", rec.Body.String())
+	}
+}
+
+func TestRulesEndpointOffsetPastEndReturnsEmptyPage(t *testing.T) {
+	p := &fakeProvider{rules: RuleListView{
+		Total: 206, Version: 3,
+		Rules: []RuleView{{Index: 0, Type: "DOMAIN", Payload: "a.example.com", Target: "DIRECT"}},
+	}}
+	s := newTestServer(t, p)
+	rec := request(t, s, http.MethodGet, "/v1/rules?offset=999&limit=200", "test-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 for a window past the end: %s", rec.Code, rec.Body.String())
+	}
+	if p.lastOffset != 999 || p.lastLimit != 200 {
+		t.Fatalf("provider saw offset=%d limit=%d", p.lastOffset, p.lastLimit)
+	}
+	body := decode[RuleListView](t, rec)
+	if body.Total != 206 || body.Offset != 999 || body.Limit != 200 || body.Version != 3 {
+		t.Fatalf("empty page = %+v", body)
+	}
+	if body.Rules == nil || len(body.Rules) != 0 {
+		t.Fatalf("rules = %+v, want a non-nil empty page", body.Rules)
+	}
+	if !strings.Contains(rec.Body.String(), `"rules":[]`) {
+		t.Fatalf("empty page must be [] not null: %s", rec.Body.String())
+	}
+}
+
+func TestRulesEndpointBadOffset(t *testing.T) {
+	p := &fakeProvider{}
+	s := newTestServer(t, p)
+	// Whitespace around a number is tolerated by the shared parser, as it is
+	// for the skip-detail window; the malformed values below are not.
+	for _, bad := range []string{"-1", "abc", "1.5", "999999999999999999999999"} {
+		rec := request(t, s, http.MethodGet, "/v1/rules?offset="+bad, "test-token")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("offset=%q gave %d, want 400", bad, rec.Code)
+		}
+		body := decode[errorView](t, rec)
+		if body.Error.Code != "bad_request" {
+			t.Fatalf("error = %+v", body.Error)
+		}
+		if body.Error.Message == "" {
+			t.Fatalf("message missing: %+v", body.Error)
+		}
+	}
+	if p.lastOffset != 0 || p.lastLimit != 0 {
+		t.Fatalf("provider was called for a bad offset: offset=%d limit=%d", p.lastOffset, p.lastLimit)
 	}
 }
 

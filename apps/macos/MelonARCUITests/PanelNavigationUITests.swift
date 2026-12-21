@@ -351,4 +351,43 @@ final class PanelNavigationUITests: XCTestCase {
             XCTAssertTrue(nextPage.isHittable || !nextPage.isEnabled)
         }
     }
+
+    func testRulesPanelExposesPagingControls() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("rules", in: app)
+
+        // The shared UI-test fixture does not provision a compiled rule table
+        // with more than one window, so this asserts stable pagination
+        // identifiers/states when the panel exposes them instead of
+        // fabricating data or requiring a particular page size.
+        let shown = element("rules.shown_count", in: app)
+        let nextPage = element("rules.next_page", in: app)
+        let retry = element("rules.retry", in: app)
+        let pageError = element("rules.page_error", in: app)
+        let pagingUnavailable = element("rules.paging_unavailable", in: app)
+
+        let deadline = Date().addingTimeInterval(10)
+        var sawControl = false
+        while Date() < deadline {
+            if shown.exists || nextPage.exists || retry.exists || pageError.exists || pagingUnavailable.exists {
+                sawControl = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        guard sawControl else {
+            throw XCTSkip("no rule pagination control is exposed in this fixture")
+        }
+
+        if shown.exists {
+            XCTAssertTrue(shown.label.contains("/") || shown.label.contains("of") || shown.label.contains("显示"))
+        }
+        if nextPage.exists {
+            XCTAssertTrue(nextPage.isHittable || !nextPage.isEnabled)
+        }
+        if retry.exists {
+            XCTAssertTrue(retry.isHittable || !retry.isEnabled)
+        }
+    }
 }

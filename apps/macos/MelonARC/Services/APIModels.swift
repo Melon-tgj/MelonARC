@@ -251,10 +251,52 @@ struct PolicyView: Decodable, Equatable, Identifiable {
 }
 
 /// One page of `GET /v1/rules`.
+///
+/// `offset` and `version` are new in the paged endpoint. A core that does not
+/// send them is still readable: the window starts at zero and the snapshot has
+/// no identity beyond its total. `version` is optional on the wire because the
+/// core omits zero, and clients only ever compare it with the value carried by
+/// the previous page. `reportsOffset` records whether `offset` was actually on
+/// the wire: an older core neither echoes it nor accepts it, so its window
+/// cannot be advanced even though `total` is larger than the page it returned.
 struct RulePage: Decodable, Equatable {
     let total: Int
+    let offset: Int
     let limit: Int
+    let version: Int?
     let rules: [RuleView]
+    let reportsOffset: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case total, offset, limit, version, rules
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        total = try container.decode(Int.self, forKey: .total)
+        let reportedOffset = try container.decodeIfPresent(Int.self, forKey: .offset)
+        offset = reportedOffset ?? 0
+        reportsOffset = reportedOffset != nil
+        limit = try container.decode(Int.self, forKey: .limit)
+        version = try container.decodeIfPresent(Int.self, forKey: .version)
+        rules = try container.decode([RuleView].self, forKey: .rules)
+    }
+
+    init(
+        total: Int,
+        offset: Int = 0,
+        limit: Int = RulePagination.pageSize,
+        version: Int? = nil,
+        rules: [RuleView],
+        reportsOffset: Bool = true
+    ) {
+        self.total = total
+        self.offset = offset
+        self.limit = limit
+        self.version = version
+        self.rules = rules
+        self.reportsOffset = reportsOffset
+    }
 }
 
 struct RuleView: Decodable, Equatable, Identifiable {
@@ -267,6 +309,158 @@ struct RuleView: Decodable, Equatable, Identifiable {
     let noResolve: Bool?
 
     var id: Int { index }
+}
+
+/// Pure pagination state for the compiled rule table.
+///
+/// The same shape as `SubscriptionSkippedPagination`: a Foundation-only value
+/// type that owns generation, single-flight, source consistency and the next
+/// offset, so a view only renders it. `RuleView.index` is global, which makes
+/// `offset + rules.count` on the last received page the exact start of the next
+/// window, including when a caller jumped straight to a later offset.
+///
+/// `Source` is the identity of what is being paged. A different `version` means
+/// the core installed another compiled program, so rows already read belong to
+/// a different table; a different `total` is treated the same way, which also
+/// protects cores that never send `version`. Either change discards the rows
+/// and returns `.sourceChanged`, and the model reads the first page again.
+struct RulePagination: Equatable {
+    struct Source: Equatable {
+        /// Zero for a core that omits the field, matching the wire default.
+        let version: Int
+        let total: Int
+
+        init(version: Int, total: Int) {
+            self.version = version
+            self.total = total
+        }
+
+        init(view: RulePage) {
+            self.init(version: view.version ?? 0, total: view.total)
+        }
+    }
+
+    enum LoadPhase: Equatable {
+        case idle
+        case loadingFirst
+        case loadingMore
+        case loaded
+        case failed
+    }
+
+    enum ReceiveResult: Equatable {
+        case ignored
+        case applied
+        case sourceChanged
+    }
+
+    /// The window the rules panel asks for; the core caps it with its own policy.
+    static let pageSize = 200
+
+    private(set) var generation = 0
+    private(set) var phase: LoadPhase = .idle
+    private(set) var rules: [RuleView] = []
+    private(set) var source: Source?
+    private(set) var nextOffset = 0
+    private(set) var pageFailure: APIError?
+    private(set) var hasLoadedFirstPage = false
+    /// False once a core is seen that does not echo `offset`: it cannot serve
+    /// a later window, even when `total` is larger than the page it returned.
+    private(set) var supportsPaging = true
+
+    var total: Int { source?.total ?? 0 }
+    var shown: Int { rules.count }
+    var isLoadingFirst: Bool { phase == .loadingFirst }
+    var isLoadingMore: Bool { phase == .loadingMore }
+    var hasPageFailure: Bool { pageFailure != nil }
+    var currentPageFailure: APIError? { pageFailure }
+    /// The readable explanation is only needed when rows are actually missing.
+    var showsLimitedRange: Bool { !supportsPaging && total > shown }
+
+    var hasMore: Bool {
+        guard supportsPaging, let source else { return false }
+        return nextOffset < source.total
+    }
+
+    mutating func beginLoadingFirst() -> Int {
+        generation += 1
+        phase = .loadingFirst
+        rules = []
+        source = nil
+        nextOffset = 0
+        pageFailure = nil
+        hasLoadedFirstPage = false
+        supportsPaging = true
+        return generation
+    }
+
+    mutating func beginLoadingMore() -> Int? {
+        guard !isLoadingFirst, !isLoadingMore, hasMore, pageFailure == nil else { return nil }
+        phase = .loadingMore
+        return generation
+    }
+
+    mutating func beginRetry() -> Int? {
+        guard pageFailure != nil, !isLoadingFirst, !isLoadingMore else { return nil }
+        pageFailure = nil
+        if hasLoadedFirstPage {
+            guard hasMore else { return nil }
+            phase = .loadingMore
+        } else {
+            phase = .loadingFirst
+        }
+        return generation
+    }
+
+    mutating func receive(_ view: RulePage, generation: Int) -> ReceiveResult {
+        guard generation == self.generation else { return .ignored }
+
+        let incoming = Source(view: view)
+        if hasLoadedFirstPage, let source, source != incoming {
+            resetForSourceChange()
+            return .sourceChanged
+        }
+
+        supportsPaging = view.reportsOffset
+
+        if view.offset == 0 || !hasLoadedFirstPage {
+            rules = view.rules
+            source = incoming
+            nextOffset = view.offset + view.rules.count
+            hasLoadedFirstPage = true
+            pageFailure = nil
+            phase = .loaded
+            return .applied
+        }
+
+        guard view.offset == nextOffset else {
+            resetForSourceChange()
+            return .sourceChanged
+        }
+
+        rules.append(contentsOf: view.rules)
+        source = incoming
+        nextOffset = view.offset + view.rules.count
+        pageFailure = nil
+        phase = .loaded
+        return .applied
+    }
+
+    mutating func fail(_ error: APIError, generation: Int) {
+        guard generation == self.generation else { return }
+        pageFailure = error
+        phase = .failed
+    }
+
+    private mutating func resetForSourceChange() {
+        rules = []
+        source = nil
+        nextOffset = 0
+        pageFailure = nil
+        hasLoadedFirstPage = false
+        supportsPaging = true
+        phase = .loadingFirst
+    }
 }
 
 /// One subscription's refresh state, without the skipped detail.

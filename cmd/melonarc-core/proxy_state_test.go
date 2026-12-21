@@ -147,11 +147,12 @@ func TestConfigWithoutFINALReportsNoDefault(t *testing.T) {
 }
 
 func TestConfigRoutingSummaryIndependentFromRulePagination(t *testing.T) {
-	rs := make([]*rules.Rule, 0, 206)
-	for i := 0; i < 205; i++ {
+	const totalRules = 206
+	rs := make([]*rules.Rule, 0, totalRules)
+	for i := 0; i < totalRules-1; i++ {
 		rs = append(rs, &rules.Rule{Kind: rules.KindDomain, Payload: fmt.Sprintf("d%d.example.com", i), Target: "DIRECT", Source: "config", Line: i + 1})
 	}
-	rs = append(rs, &rules.Rule{Kind: rules.KindFinal, Target: "proxy", Source: "config", Line: 206})
+	rs = append(rs, &rules.Rule{Kind: rules.KindFinal, Target: "proxy", Source: "config", Line: totalRules})
 	program, err := rules.Compile(rules.Options{Rules: rs})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -161,8 +162,101 @@ func TestConfigRoutingSummaryIndependentFromRulePagination(t *testing.T) {
 	if view.RoutingSummary == nil || !view.RoutingSummary.HasFinal || view.RoutingSummary.DefaultTarget != "proxy" {
 		t.Fatalf("routing_summary = %+v", view.RoutingSummary)
 	}
-	page := state.Rules(context.Background(), 200)
-	if page.Total != 206 || page.Limit != 200 || len(page.Rules) != 200 {
-		t.Fatalf("page total=%d limit=%d len=%d", page.Total, page.Limit, len(page.Rules))
+	page := state.Rules(context.Background(), 0, 200)
+	if page.Total != 206 || page.Offset != 0 || page.Limit != 200 || len(page.Rules) != 200 {
+		t.Fatalf("page total=%d offset=%d limit=%d len=%d", page.Total, page.Offset, page.Limit, len(page.Rules))
+	}
+	if page.Version != 0 {
+		t.Fatalf("version = %d, want 0 before any install", page.Version)
+	}
+	last := state.Rules(context.Background(), 200, 200)
+	if last.Total != 206 || last.Offset != 200 || last.Limit != 200 || len(last.Rules) != 6 {
+		t.Fatalf("last page total=%d offset=%d limit=%d len=%d", last.Total, last.Offset, last.Limit, len(last.Rules))
+	}
+	if len(last.Rules) == 0 || last.Rules[len(last.Rules)-1].Type != "FINAL" || last.Rules[len(last.Rules)-1].Index != 205 {
+		t.Fatalf("last rule = %+v", last.Rules)
+	}
+	// Two pages together are exactly the 206 global indices, with no overlap:
+	// the page is a slice of the compiled snapshot, not a renumbered copy.
+	seen := make(map[int]bool, 206)
+	for _, group := range [][]api.RuleView{page.Rules, last.Rules} {
+		for _, r := range group {
+			if seen[r.Index] {
+				t.Fatalf("index %d appears on both pages", r.Index)
+			}
+			seen[r.Index] = true
+		}
+	}
+	if len(seen) != totalRules {
+		t.Fatalf("saw %d distinct indices, want %d", len(seen), totalRules)
+	}
+	for i := 0; i < totalRules; i++ {
+		if !seen[i] {
+			t.Fatalf("missing global index %d", i)
+		}
+	}
+	if page.Rules[199].Index != 199 || last.Rules[0].Index != 200 {
+		t.Fatalf("page boundary = %d/%d", page.Rules[199].Index, last.Rules[0].Index)
+	}
+	one := state.Rules(context.Background(), 205, 1)
+	if one.Offset != 205 || len(one.Rules) != 1 || one.Rules[0].Index != 205 || one.Rules[0].Type != "FINAL" {
+		t.Fatalf("one = %+v", one)
+	}
+	if one.Version != page.Version {
+		t.Fatalf("version changed within one snapshot: %d vs %d", one.Version, page.Version)
+	}
+	past := state.Rules(context.Background(), 999, 200)
+	if past.Total != 206 || past.Offset != 999 || past.Rules == nil || len(past.Rules) != 0 {
+		t.Fatalf("past end = %+v", past)
+	}
+	if past.Version != page.Version {
+		t.Fatalf("empty page version = %d, want %d", past.Version, page.Version)
+	}
+}
+
+func TestRulesVersionChangesOnReloadInstall(t *testing.T) {
+	build := func(target string) *rules.Program {
+		t.Helper()
+		p, err := rules.Compile(rules.Options{Rules: []*rules.Rule{
+			{Kind: rules.KindDomain, Payload: "a.example.com", Target: "DIRECT", Source: "config", Line: 1},
+			{Kind: rules.KindFinal, Target: target, Source: "config", Line: 2},
+		}})
+		if err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+		return p
+	}
+	p1 := build("proxy-a")
+	p2 := build("proxy-b")
+	state := &daemonState{program: p1, cfg: &config.Config{}}
+	before := state.Rules(context.Background(), 0, 0)
+	if before.Version != 0 {
+		t.Fatalf("initial version = %d", before.Version)
+	}
+	state.install(stateSnapshot{program: p2, cfg: &config.Config{}})
+	after := state.Rules(context.Background(), 0, 0)
+	if after.Version != 1 {
+		t.Fatalf("version after install = %d, want 1", after.Version)
+	}
+	if len(after.Rules) != 2 || after.Rules[1].Target != "proxy-b" {
+		t.Fatalf("rules after install = %+v", after.Rules)
+	}
+	// Same program pointer means no snapshot change.
+	state.install(stateSnapshot{program: p2, cfg: &config.Config{}})
+	same := state.Rules(context.Background(), 0, 0)
+	if same.Version != 1 {
+		t.Fatalf("version after same install = %d, want 1", same.Version)
+	}
+	// Walk pages across a reload: page 0 comes from one snapshot, page 1 from
+	// the next. The version difference is what lets a client discard the first
+	// page instead of showing a mixture of two rule sets.
+	first := state.Rules(context.Background(), 0, 1)
+	state.install(stateSnapshot{program: build("proxy-c"), cfg: &config.Config{}})
+	second := state.Rules(context.Background(), 1, 1)
+	if first.Version != 1 || second.Version != 2 {
+		t.Fatalf("versions across reload = %d/%d, want 1/2", first.Version, second.Version)
+	}
+	if len(second.Rules) != 1 || second.Rules[0].Index != 1 || second.Rules[0].Target != "proxy-c" {
+		t.Fatalf("page after reload = %+v", second.Rules)
 	}
 }

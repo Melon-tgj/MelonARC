@@ -8492,3 +8492,143 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
   - 遗留：推送后 CI 验证（Go + macOS 单测/UI 测试）；UI 用例“2 有效 + 55 跳过滚动到 #57 且刷新后首屏一致”仍待夹具支持后补强（当前夹具无该构造入口，已用标识断言兜底）；键盘导航相关验收仍待 GPT 定夺，不在本项内改 ci.yml。
 - **遗留与下一步**：不推送、不建标签、不发布；等快照推送后 5 分钟查 CI。下一步按 B49-3 计划继续 F09/F10/U02–U07 中用户/GPT 指定项。
 - **扩展点**：订阅详情分页 UI 完全消费 `SubscriptionSkippedPagination`/`SubscriptionsModel`，后续若核心增加可选结果版本只需扩展 `Source` 指纹与对应测试；分页控件标识（`subscription.skipped.*`）稳定，可供后续 UI 测试或辅助功能复用；面板数量/协议清单未写死。
+
+## F09 第 1 小步 — 后端规则分页 offset（Go，2026-12-21）
+
+- **基线与续跑**：本地 HEAD `c43e2b2`（B49-3 第 1 项 S4，未推送）。按简报末尾「续跑说明二」，接手时工作树已有 7 个文件未提交改动（+213/−31），实现与测试接近完成但未实跑、未写 DEVLOG、未提交。先 `git diff` 全量审查后保留可用实现（`Provider.Rules(ctx, offset, limit)` 签名、`RuleListView` 增字段、`daemonState.rulesVersion`、`rules.Program.RulePage`、206 条与版本用例），再集中定义、补齐缺口、修正两处错误测试并实跑。只做 Go 后端；未碰 Swift、F10/U02–U07、`.github/workflows/ci.yml`、键盘用例。
+- **完成内容**：
+  - 新增 `internal/api/paging.go` 作为分页词汇唯一定义处：`SnapshotVersion`（版本字段唯一类型）、`PageParams`（`Offset`/`Limit`）、`PagePolicy`、`RulePagePolicy`（默认 1000、上限 5000）、`SkippedPagePolicy`（上限 500）与 `ParsePageParams`；`parseOffset`/`parseLimitWithin`/`parseLimit` 一并收敛到该文件，`handleRules` 与 `parseSkippedPage` 都走同一解析约定。
+  - `GET /v1/rules` 路径与默认/上限语义不变，新增可选非负 `offset`；`RuleListView` 增 `offset`（首页也显式回送 0）与 `version`（`omitempty`，0 省略），`total` 仍为全表数量，`limit` 回送生效页大小；`Provider.Rules` 改为 `(ctx, offset, limit)`。
+  - `cmd/melonarc-core/state.go`：复用既有 `install` 快照提交点，`rulesVersion` 单调计数**仅**在换入不同 `*rules.Program` 时 +1，并随 `snapshot()` 原子读；`Rules` 改用 `program.Len()` + `RulePage()`，不再每页先 `Rules()` 复制全表；默认页大小改取 `api.RulePagePolicy.DefaultLimit`。
+  - `internal/rules/program.go`：新增 `RulePage(offset, limit)`，只复制请求页、保留全局 `Index()`、越界返回非 nil 空页，并按剩余量夹取以避免 `offset+limit` 溢出；`Rules()` 不变。
+  - 测试补齐：旧「无 offset」调用与 `offset=0`/缺省 `limit` 回送；负/非法/溢出 offset 与非法 limit 的 400 `bad_request`；`offset` 超末尾空页（API 层断言 `"rules":[]`、真实 total/offset/version，provider 层断言非 nil）；206 条两页 200+6、206 个全局序号无重叠、`offset=205&limit=1` 直达索引 205 的 `FINAL`；`install` 换程序后版本 0→1、同一程序指针不再变、翻页中重载后两页版本 1/2 可识别；`RulePage` 拷贝隔离/边界/越界；`ParsePageParams` 的策略表用例（含未来列表自定义 policy）。
+  - 修正上一轮错误测试：`TestRulesEndpointBadOffset` 原按扁平 `error`/`message` 断言，实际错误体是 `errorView` 的 `{"error":{"code":...,"message":...}}`；`" 1"` 不是非法入参（共享 `parseOffset` 与跳过明细一致地容忍首尾空白），换成溢出值。`fakeProvider.Rules` 现回送 offset/limit 并模拟越界空页。
+- **关键决策及理由**：
+  - 分页参数/版本字段集中一处：`server.go` 的 `maxRulePage`、`state.go` 的 `defaultRulePage`、`subscriptions.go` 的 `maxSkippedPage`/`parseOffset`、`server.go` 的 `parseLimitWithin` 原本分散四处；新增 `paging.go` 后每个列表端点只需提供自己的 `PagePolicy`，解析、错误措辞与响应字段共享，满足「留扩展接口」红线。
+  - 版本不造平行结构：编译快照已有可用身份来源——`daemonState.install` 是重载/订阅创建/默认路由写入的唯一提交点，且编译后的 `Program` 不可变，指针身份即快照身份，因此只在该提交点单调计数，不新建版本注册表或配置文件。`version` 用 `omitempty`：旧核心/旧客户端看到未知字段直接忽略，新客户端把缺失读作 0，与初始快照一致。
+  - 越界返回空页并回送真实 `total`/`offset`/`version`，不报错：走到末尾的客户端无需特例；非法入参（负、非数字、溢出、超上限 limit）在调 provider 前以既有 400 + `bad_request` 稳定码拒绝。
+  - `limit` 由旧实现「钳到 `total`」改为「回送生效请求页大小」：旧钳法只在响应恒从 0 开始时成立，带 offset 的窗口下会误报；分页推进靠 `offset + rules.count`。已核对 Swift `RulePage` 仅解码 `total`/`limit`/`rules` 且不使用 `.limit`，字段仍必发。
+  - 超出简报预期文件范围的理由：为收敛上述分散定义，改了 `internal/api/subscriptions.go`——只删除重复的常量/解析函数并把 `parseSkippedPage` 改为委托 `ParsePageParams`，错误文案与 500 上限不变；`paging.go`/`paging_test.go` 是同包新文件。未改订阅业务逻辑或其它产品代码，订阅分页既有测试全过。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/go/bin/go build ./...`：通过。`go vet ./...`：通过。`go test ./... -count=1`：17 个有测试的包全过、4 个无测试包，退出码 0。
+  - `go test ./... -count=1 -v` 条目统计 **1456 / 1435 过 / 21 跳 / 0 败**；以 `git archive HEAD` 解出的基线副本同法跑得 **1438 / 1417 / 21 / 0**，本步净增 18 条目，21 条跳过名单不变。
+  - `gofmt -l .`：无输出。`git diff --check`：干净。改动文件命名红线 grep（非开源商业产品名）零命中；`LICENSE`、`go.mod` 未改，GPL-3.0-only 不变。
+  - 本步无 Swift 改动，未跑 Swift/Xcode/CI/前端测试；`-race` 与参考互通装置未跑（21 条固定跳过维持不变）。
+- **遗留与下一步**：`version` 是进程内单调计数，核心重启后归 0；跨进程持久身份未定义，当前每次壳启动新核心与令牌的场景够用，若将来需要可在 `SnapshotVersion` 来源处扩展。Swift 侧 F09 后续小步（`RulePage` 解码 `offset`/`version`、规则面板翻页 UI、跨重载丢弃旧页）未动；F10/U02–U07、`ci.yml`、键盘用例未动。未推送、未建标签、未发布。
+- **扩展点**：`internal/api/paging.go` 的 `PagePolicy` + `ParsePageParams` 是分页参数唯一定义与扩展接口，后续策略/订阅列表截断标注只需新增一个 policy 并复用 `PageParams`；新增游标类参数也只在此扩展。`SnapshotVersion` 是版本字段唯一类型，`omitempty` 约定可被其它分页视图复用；`rules.Program.RulePage` 是编译快照切片唯一入口，`daemonState.install` 是快照身份唯一推进点；`RuleListView` 仍是规则列表唯一视图，面板数量/协议清单未写死。
+- **提交范围**：`internal/api/paging.go`、`internal/api/paging_test.go`、`internal/api/server.go`、`internal/api/server_test.go`、`internal/api/subscriptions.go`、`internal/api/views.go`、`internal/rules/program.go`、`internal/rules/program_test.go`、`cmd/melonarc-core/state.go`、`cmd/melonarc-core/proxy_state_test.go` 与本记录。简报 `.b49-s3-f09-s1-brief.md` 提交前删除，不进仓库。
+
+## F09 第 2 小步 — Swift 规则分页模型层（2026-12-21）
+
+- **基线**：本地 HEAD `307c6cf`（F09 S1 后端 offset+version，未推送）。简报 `.b49-s3-f09-s2-brief.md`；接手时工作树只有该简报、无任何代码改动（上一轮派发被机器重启中断），本步从零实现。只做 Swift 模型与测试，未碰 `UI/PanelViews.swift`、`UI/PanelDetailView.swift`、Go、F10/U02–U07、`.github/workflows/ci.yml`、键盘用例、`Localizable.xcstrings` 与门禁脚本；`LICENSE` 未改，GPL-3.0-only 不变。
+- **完成内容**：
+  - `Services/APIModels.swift`：`RulePage` 改为容错自定义解码，新增 `offset`（缺省 0）与可选 `version`（缺省 nil），`total`/`limit`/`rules` 仍必发；同时给出显式成员初始化供测试夹具构造。新增纯 Foundation 值类型 `RulePagination`，与 F08 `SubscriptionSkippedPagination` 同形：`Source(version,total)` 来源指纹、代次、单飞 `beginLoadingMore`/`beginRetry`、页失败保留已读并可重试、`nextOffset = 响应 offset + 本页条数`（`RuleView.index` 是全局序号，所以从任意 offset 起跳也成立）、越界偏移与来源变化一律 `.sourceChanged` 并清空回到首取态。
+  - `Services/APIClient.swift`：`APIEndpoint.rules(limit:offset:)` 路径构造器 + `APIClient.rules(limit:offset:)`（offset 默认 0）。首取仍发历史形状 `?limit=`，后续页才加 `?offset=&limit=`，旧核心/旧调用行为不变；传输、令牌、拒绝重定向与错误映射均未动。
+  - `Services/PanelModels.swift`：`RulesModel` 新增 `RuleLoader = (Int, Int) async throws -> RulePage` 注入点、`rulePagination` 发布状态，以及 `loadRulesFirstPage()`/`loadMoreRules()`/`retryRules()`。`BoundedPanelModel.load` 改走同一首取路径，`apply` 仍消费既有 `.rules` 快照，现有 `rules`/`total` 发布值由 `publishPagination()` 从状态机镜像；所有状态变更集中在 `MainActor.run`，`.sourceChanged` 时升代次重取首页，其余错误同时进 `PanelLoadPhase`/状态机两条既有链路。UI 一行未改，仍能按 `model.rules`/`model.total` 渲染首页。
+  - 测试：`MelonARCTests/APIModelsTests.swift` 新增 10 项纯逻辑测试（offset/version 解码、旧核心缺字段兼容、路径构造器保留 `?limit=` 且 205 直达末条、206 条两页合并无重复且 FINAL 可达、从 offset 205 直读末条、连续下一页单飞拒绝、第二页失败保留 200 条并重试成功、跨页 version 变化触发重读且旧页晚到被忽略、无 version 时 total 变化同样重读、意外 offset 重读）；`MelonARCTests/PanelStateTests.swift` 新增 3 项注入 loader 的模型层异步测试（两页 206 条与请求 offset/limit 序列、失败页保留+重试、跨页版本变化自动重取首页）。新测试只引用测试目标已编译的 Services 符号，不引用 SwiftUI/Localization（CI #52 作用域红线）。
+- **关键决策及理由**：
+  - 状态机放 `APIModels.swift` 而非只放 Combine 模型：`APIModels.swift` 同时被 Xcode 测试目标与 Linux harness 编译，纯值类型状态机可被 `APIModelsTests` 直接实跑；`PanelModels.swift` 依赖 Combine，Linux harness 不编译它，其模型层用例只能留给推送后的 macOS CI（与 F08 S3 同一取舍）。
+  - `version` 解码为 `Int?`、指纹里归一成 0：核心 `SnapshotVersion` 用 `omitempty`，0 不发；缺字段的旧核心与初始快照没有可观测差异，因此版本只在跨页比较中起作用，`total` 仍独立守卫表长度。跨页 `version` 或 `total` 任一变化、或收到非预期 offset，都按来源变化丢弃旧页重取首页，理由是不能把两个已编译快照的行拼进同一列表；`total` 变化与 version 变化走同一 `.sourceChanged` 分支，不再造第二条恢复路径。
+  - 首取、定时刷新、来源变化共用 `loadRulesFirstPage()`，`apply` 消费同一个 `.rules` 快照：避免屏幕上的行与分页状态成为两个真相来源，也保留 `BoundedPanelModel` 既有的 phase/failure/定时器机制。注入 loader 优先于 `APIClient`，所以 `client: nil` 也能跑测试与预览；生产仍走 `APIClient.rules(limit:offset:)`。
+  - 三种模型方法都是 `async throws`，单飞由状态机决定「不发请求」；UI 第 3 小步可在 `Task`/`.task` 中调用，按钮不需要自己算偏移或代次。页失败既保留已读行和 `pageFailure`，也把错误抛给调用方，便于 UI 显示既有错误文案。
+  - 苹果原生优先：本步只用 Foundation 的 `JSONDecoder`/`decodeIfPresent`（沿用 `keyDecodingStrategy = .convertFromSnakeCase`）、Swift 并发的 `MainActor.run` 与既有 `URLSession` 分层，无第三方依赖、无新增工程文件或 `.pbxproj` 改动；官方参考 developer.apple.com/documentation/foundation/jsondecoder、/documentation/swift/mainactor、/documentation/foundation/urlsession。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse`：10 个文件（`APIModels.swift`、`APIClient.swift`、`APIAddress.swift`、`ProxyDraft.swift`、`ShellPaths.swift`、`ShellSettings.swift`、`PanelModels.swift`、`UI/Formatting.swift`、`APIModelsTests.swift`、`PanelStateTests.swift`）全部通过（无输出，退出码 0）。本机无 SwiftUI/AppKit/XCUITest 模块，parse 只是静态语法检查。
+  - 额外语义检查：在 `/tmp/melonarc-f09s2-typecheck/` 建临时副本，用一个仅用于本地检查的 `ObservableObject`/`@Published` 替身替代苹果框架，对 `PanelModels.swift` 与 `PanelStateTests.swift` 及所需 Services/测试支持文件做 `-swift-version 5 -typecheck`，退出码 0、零 error（仅 `CoreSupervisor.swift` 未改逻辑里既有的 Swift 6 模式警告）。该替身与临时副本均不进仓库，不能等同于 macOS 上真实框架编译。
+  - `python3 apps/macos/scripts/check-project.py` 通过（174 对象、33 应用源、31 测试源、1 UI 测试源，与基线一致，本步未新增文件）。
+  - `python3 apps/macos/scripts/check-strings.py` 通过（322 键、220 字面引用、2 语言；既有「未被字面引用/运行时构建」note 未变）。本步无文案改动。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：改动前基线 95 项 / 94 过 / 1 败；改动后 **105 项 / 104 过 / 1 败**，净增 10 项纯逻辑测试且全部通过。唯一失败仍是 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`（"the budget never expired"）的已知 Linux Foundation 行为差异，非产品 bug，与基线一致。
+  - `git diff --check` 干净；改动文件命名红线 grep 无非开源商业产品名命中（含产品名子串的普通词也一并避开，新注释已改写）。Go 测试基线 1456/1435/21/0 本步未动、未重跑；未跑 Go 构建、Xcode、xcodebuild、XCUITest、macOS CI。
+- **遗留与下一步**：第 3 小步接 `UI/PanelViews.swift`（首取 200、已显示 n/total、下一页/重试按钮、跨重载丢弃旧页提示）并补文案与 UI 用例。当前 `BoundedPanelModel` 的 5 秒定时刷新仍会重取首页，即已追加的页会被定时器收回首页，第 3 小步接线时需决定分页视图是否停用该定时器或仅在首页时刷新；`PanelStateTests.swift` 新增的 3 项模型层测试因 Linux 无 Combine 只能在推送后的 macOS CI 实跑（本地仅临时替身 typecheck）；未推送、未建标签、未发布。
+- **扩展点**：`RulePagination` 是与 F08 同形的纯值类型状态机，`Source` 是来源指纹唯一比较点，后续核心若给规则页加字段只需扩展此处；`APIEndpoint.rules(limit:offset:)` 与 `APIClient.rules(limit:offset:)` 保持「一个 case/一个方法」的客户端分层，未来新增游标参数只改构造器；`RulesModel.RuleLoader` 允许测试/预览替换整页来源，`loadRulesFirstPage`/`loadMoreRules`/`retryRules` 是 UI 的唯一分页入口，`publishPagination` 是状态机到既有发布值的唯一镜像点；`RulePagination.pageSize` 同时是 `RulePage` 夹具默认页大小与 `RulesModel` 的 `pageSize`，面板数量与协议清单未写死。
+- **提交范围**：`APIModels.swift`、`APIClient.swift`、`PanelModels.swift`、`APIModelsTests.swift`、`PanelStateTests.swift` 与本记录；简报 `.b49-s3-f09-s2-brief.md` 提交前删除，不进仓库。
+
+## F09 第 3 小步拆细 S3a — 规则分页 UI 骨架接线（2026-12-21）
+
+- **基线**：本地 HEAD `bd1da9a`（F09 S2 模型层，未推送），工作树干净除 4 份未跟踪简报。S3 拆细计划见工作区外的拆分进度日志（「F09 S3 拆细计划」节），本步是第 1 项，简报 `.b49-s3-f09-s3a-brief.md` 提交前删除。严格只做规则面板分页 UI 骨架接线：未碰 5 秒定时刷新问题、旧核心说明、`prefix(200)` 截断提示（S3b），未写 UI 用例（S3c），未碰 Go、`ci.yml`、键盘用例、`PanelModels.swift`、`PanelStateView.swift` 与门禁脚本；`LICENSE` 未改，GPL-3.0-only 不变。
+- **完成内容**：
+  - `UI/PanelViews.swift` 的 `RulesView` 接入 `RulesModel.rulePagination`：表头用 `rules.shown_count` 展示「已显示 n / total」（`rules.shown_count` 标识），只在状态机已有首页时显示；`rules.shown` 旧文案不再由字面引用。首取仍走既有 `AppEnvironment.startPanel` → `BoundedPanelModel.start/refresh` → `RulesModel.loadRulesFirstPage()`，窗口沿用 `RulePagination.pageSize`（`RulesModel` 初始化时传入），UI 不写死任何页大小数字、不额外发起首取。
+  - 页尾控件 `paginationFooter` 放进与规则行同一个 `PanelList`：`hasMore` 且无页错误时显示「加载下一页」按钮（`rules.next_page` 标识），加载中显示 `ProgressView` 并 `.disabled`，点击调 `loadMoreRules()`；页失败时显示本地化错误（`rules.page_error` 标识，含经 `Formatting.redactedDetail` 脱敏的详情）与「重试」按钮（`rules.retry` 标识，调 `retryRules()`），已读行由 `model.rules` 原样保留。
+  - 首屏失败入口：`PanelStateView` 的 `retry` 改接 `retryFirstPage()`，当 `hasLoadedFirstPage == false` 且有页失败时调 `retryRules()`，其余情形保持 `model.refresh(force: true)` 的既有语义（空态/普通重试不变）。
+  - `visiblePhase` 在视图内把状态机与既有 `PanelLoadPhase` 对齐：首页行恢复后回 `.loaded`、首取中显示 `.loading`、空表仍用既有 `.empty`，`shortList` 也改读它。
+  - `Resources/Localizable.xcstrings` 新增 4 个本步必需键：`rules.shown_count`（`%@`/`%@`）、`rules.next_page`、`rules.retry`、`rules.page_error`（`%@`），中英文成对、`state: translated`、格式参数一致；文本全部经既有 `Localization.format`/`text`/`errorText` 链路。
+- **关键决策及理由**：
+  - UI 只渲染 `RulePagination` 的决策，不自行算 offset/代次/单飞；单飞由模型层 `beginLoadingMore`/`beginRetry` 保证，按钮 `.disabled` 是双保险。与 F08 S4 的订阅明细分页 UI 同形，控件标识沿用 `rules.*` 前缀，便于 S3c 的 UI 用例定位。
+  - `visiblePhase` 是必要补丁：`retryRules()` 属于分页模型，不会改 `BoundedPanelModel` 的 `phase`/`failure`；若不加，首屏重试成功后行已回来却仍停留在失败页。选择放在视图内推导而非改模型层，可守住本步「只做 UI 接线」的范围；空表特例保留既有 `ContentUnavailableView` 空态。
+  - 页失败块与下一页块互斥（有错误不给下一页），错误文案复用 `Localization.errorText` 映射稳定错误码，详情走既有脱敏函数；不新增错误码族、不改 `check-strings.py` 的 `RUNTIME_FAMILIES`。
+  - `rules.shown` 因此从字面引用变为未引用，`check-strings.py` 多 1 条 note（21→22）；本步不从 catalog 删除旧键，避免超范围改动，S3c 复核文案键时再决定是否清理。
+  - 苹果原生优先：沿用 SwiftUI `List`/`Button`/`ProgressView`/`VStack` 与 `.accessibilityIdentifier(_:)`、`.disabled(_:)`，无自定义控件、无第三方依赖、无 `.pbxproj` 改动；面板数量与协议清单未写死。官方参考 developer.apple.com/documentation/swiftui/view/accessibilityidentifier(_:)、/documentation/swiftui/view/disabled(_:)。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse apps/macos/MelonARC/UI/PanelViews.swift`：退出码 0、无输出。本机无 SwiftUI/AppKit/XCUITest 模块，parse 只是静态语法检查，不等同 Xcode 编译。
+  - `python3 apps/macos/scripts/check-project.py`：通过（174 对象、33 应用源、31 测试源、1 UI 测试源，与基线一致）。
+  - `python3 apps/macos/scripts/check-strings.py`：通过（326 键、223 字面引用、2 语言；22 条 note，较基线多 `rules.shown` 一条，其余 note 未变）。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：**105 项 / 104 过 / 1 败**，与简报基线一致；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`（"the budget never expired"）为已知 Linux Foundation 行为差异，非产品 bug，`run.sh` 因该失败退出码 1。本步改的两个文件都不在 harness 编译清单内。
+  - `git diff --check` 干净；改动文件及新增行命名红线 grep（非开源商业产品名，含产品名子串的普通词）零命中。未跑 Go 构建/测试（本步无 Go 改动）、Xcode/xcodebuild/XCUITest/macOS CI、UI 用例（S3c）。
+- **遗留与下一步**（S3b/S3c 清单，本步不做）：
+  - S3b：`BoundedPanelModel` 5 秒定时刷新仍会重取首页收回已追加页；旧核心缺 `offset`/`version` 字段的可读说明；策略组/订阅 `prefix(200)` 截断提示核对（小改补、大改记遗留）。另记一处供 S3b 判断：首屏重试成功后 `model.failure` 在 `PanelStatus` 的文字要等下一次定时刷新才清掉，行本身已正常显示。
+  - S3c：复核 S3a/S3b 新增文案键中英成对与 `check-strings.py` 同步、`PanelNavigationUITests` 规则分页控件用例、F09 完成汇总 DEVLOG，并删除原整包简报 `.b49-s3-f09-s3-brief.md`。
+  - 本机无 Xcode/SwiftUI 运行环境，UI 真机/模拟器行为与 `rules.*` 标识在辅助功能树中的可见性只能由推送后的 macOS CI 验证；未推送、未建标签、未发布。
+- **扩展点**：`paginationFooter`、`visiblePhase`、`retryFirstPage` 是 `RulesView` 内三个唯一接线点，后续分页行为变化只需改这三处；`RulesModel.loadRulesFirstPage`/`loadMoreRules`/`retryRules` 仍是 UI 唯一分页入口，`RulePagination.pageSize` 是窗口唯一定义；`rules.shown_count`/`rules.next_page`/`rules.retry`/`rules.page_error` 标识与同名文案键是 S3c UI 用例和后续扩展的稳定接口；文案键值化、面板数与协议清单未写死。
+- **提交范围**：`apps/macos/MelonARC/UI/PanelViews.swift`、`apps/macos/MelonARC/Resources/Localizable.xcstrings` 与本记录；简报 `.b49-s3-f09-s3a-brief.md` 提交前删除，不进仓库；只本地提交、不推送。
+
+## F09 第 3 小步拆细 S3b — 定时刷新与旧核心兼容（2026-12-21）
+
+- **基线**：本地 HEAD `d5cab9f`（F09 S3a，未推送），工作树仅剩 3 份未跟踪简报。S3 拆细计划见工作区外的拆分进度日志（「F09 S3 拆细计划」节），本步是第 2 项，简报 `.b49-s3-f09-s3b-brief.md` 提交前删除。只做刷新与兼容：未写 UI 用例（S3c），未碰 Go、`ci.yml`、键盘用例、`check-strings.py` 与 `.pbxproj`；`LICENSE` 未改，GPL-3.0-only 不变。
+- **完成内容**：
+  - `Services/PanelModels.swift`：`BoundedPanelModel` 新增可覆写 `var allowsTimerRefresh: Bool { true }`，定时器闭包每次触发前询问它；`RulesModel` 覆写为「`rulePagination.nextOffset <= pageSize` 且无首取/下页在途」。定时器本身不失效、不重建，附加页在屏时只是跳过 tick，回到首页窗口（含来源变化重置）后自动恢复轮询。其它面板默认 `true`，行为不变；手动 `refresh(force:)`、`start()` 与 `stop()` 未动。
+  - `Services/APIModels.swift`：`RulePage` 增加 `reportsOffset`，由自定义解码记录 `offset` 字段是否真的在线上（显式成员初始化默认 `true`，既有测试夹具不变）；`RulePagination` 增加 `supportsPaging`（收到页时取 `view.reportsOffset`，首取/来源变化重置为 `true`）与 `showsLimitedRange`（`!supportsPaging && total > shown`），`hasMore` 加 `supportsPaging` 前提，因此 `beginLoadingMore` 对旧核心返回 nil，模型不会发出第二页请求。`Source` 指纹仍是 `(version,total)` 两点，未改。
+  - `UI/PanelViews.swift`：`paginationFooter` 在页失败与下一页之间增加 `showsLimitedRange` 分支，显示本地化说明（`rules.paging_unavailable` 标识），表头仍用 `rules.shown_count` 展示「已显示 n / total」；`PoliciesView`/`SubscriptionsView` 在 `count >= model.pageSize` 时于列表尾部显示上限说明（`policies.limit_hint`、`subscriptions.limit_hint` 标识），数字取 `model.pageSize` 不写死。
+  - `Resources/Localizable.xcstrings` 新增 3 个键：`rules.paging_unavailable`（无参数）、`policies.limit_hint` 与 `subscriptions.limit_hint`（各一个 `%@`），中英文成对、`state: translated`、格式参数一致；全部走既有 `Localization.text`/`format` 链路。
+  - 测试：`MelonARCTests/APIModelsTests.swift` 的旧核心解码用例补 `reportsOffset` 断言（并覆盖新核心 `offset:0`），新增 2 项纯状态机用例（旧核心只显示已取范围且拒绝翻页、新核心回送 `offset:0` 仍可翻页）；`MelonARCTests/PanelStateTests.swift` 新增 1 项模型层用例验证 `allowsTimerRefresh` 在首页/附加页/回首取三态的取值。
+- **关键决策及理由**：
+  - 定时刷新选「按 tick 询问、跳过」而非「分页时停用/重建定时器」：`start()` 的 `refresh()` 首取、`stop()` 的代次推进与 `isRunning` 语义都不用改，也不需要新增定时器生命周期状态；`allowsTimerRefresh` 默认 `true` 保证其它 5 个面板零行为变化，符合本步「最小改动」。条件用 `nextOffset <= pageSize` 而不是 `hasMore`：只判断「是否已追加窗口」，与能否翻页解耦；额外排除在途加载，避免 tick 与下一页请求互相顶掉代次。副作用如实记录：附加页显示期间 `lastUpdated` 暂停更新。
+  - 旧核心判定必须用「`offset` 是否在线上」而不是 `version == nil`：核心的 `version` 用 `omitempty`，初始快照 0 也不发，缺 `version` 与旧核心不可区分；而新核心首页显式回送 `offset: 0`。S2 的 `decodeIfPresent` 已经持有这个存在性信息，加一个 `Bool` 是最小且无歧义的兼容位，不改请求路径、不引入探测请求、不新增错误码。
+  - `supportsPaging` 直接门控 `hasMore`/`beginLoadingMore`：翻页按钮与模型请求同一处关闭，避免旧核心被点击后忽略 `offset` 又返回首页、造成「能翻页」的假象；`showsLimitedRange` 只在确有未读行（`total > shown`）时给说明，旧核心若本就返回全表不打扰用户。
+  - 截断提示判定为「改动小」故补齐：模型层的 `prefix(pageSize)` 已是两个面板唯一截断点，视图用 `count >= model.pageSize` 即可命中上限，无需把全表总数穿过 `PanelLoadSnapshot` 或给两个模型加发布值（那才是大改）。文案用「最多显示 %@ …」的中性上限说明，不谎称「已截断」——恰好等于上限时该句也成立；数字来自 `model.pageSize`，没有硬编码 200。
+  - S3a 记录的遗留「首屏重试成功后 `PanelStatus` 的 `model.failure` 要等下一次定时刷新才清」随之关闭：此时状态机回到首页窗口，`allowsTimerRefresh` 为真，下一次 tick 走 `refresh()` 成功路径清掉 `failure` 并刷新 `lastUpdated`，且不会丢附加页。
+  - 苹果原生优先：仍用 SwiftUI `List`/`Text` 与 `.accessibilityIdentifier(_:)`、`.font`/`.foregroundStyle`/`PanelRowInsets`；定时器是既有 Foundation `Timer` + `RunLoop.main`，无新依赖、无自定义控件、面板数与协议清单未写死。官方参考 developer.apple.com/documentation/foundation/timer、/documentation/swiftui/view/accessibilityidentifier(_:)。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse`：5 个改动 Swift 文件（`APIModels.swift`、`PanelModels.swift`、`UI/PanelViews.swift`、`APIModelsTests.swift`、`PanelStateTests.swift`）退出码 0、无输出。本机无 SwiftUI/AppKit/XCUITest 模块，parse 只是静态语法检查。
+  - 额外语义检查：在 `/tmp/f09s3b-typecheck/` 用最小 `ObservableObject`/`@Published` 替身与 harness 同款 Linux 适配，对 `PanelModels.swift` + `PanelStateTests.swift` 及所需 Services/测试支持文件做 `swiftc -swift-version 5 -typecheck`，退出码 0、零 error（仅未改的 `CoreSupervisor.swift` 既有 Swift 6 模式警告）。替身与临时副本不进仓库，不等同 macOS 真框架编译。
+  - `python3 apps/macos/scripts/check-project.py`：通过（174 对象、33 应用源、31 测试源、1 UI 测试源，与基线一致）。
+  - `python3 apps/macos/scripts/check-strings.py`：通过（**329 键、226 字面引用、2 语言**；22 条 note，与 S3a 一致，未新增未引用键）。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：**107 项 / 106 过 / 1 败**，较 105/104/1 基线净增 2 项纯逻辑用例且全部通过；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`（"the budget never expired"）为已知 Linux Foundation 行为差异，非产品 bug，`run.sh` 因该失败退出码 1。`PanelStateTests.swift` 新增用例因 Linux 无 Combine 不在 harness 清单，只有替身 typecheck，待推送后 macOS CI 实跑。
+  - `git diff --check` 干净；改动文件与新增行命名红线 grep（历史清单，含产品名子串的普通词）零命中。本步无 Go 改动，未跑 Go 构建/测试；未跑 Xcode/xcodebuild/XCUITest/macOS CI，未写 UI 用例（S3c）。
+- **遗留与下一步**（只剩 S3c）：复核 S3a/S3b 新增文案键中英成对与 `check-strings.py` 同步（含 `rules.shown` 未字面引用 note 是否清理）；补 `PanelNavigationUITests` 规则分页控件用例（可用 `rules.shown_count`/`rules.next_page`/`rules.retry`/`rules.paging_unavailable` 及两个 `*.limit_hint` 标识）；F09 完成汇总 DEVLOG；删除原整包简报 `.b49-s3-f09-s3-brief.md`。本机无 Xcode/SwiftUI，UI 真机/模拟器行为与标识在辅助功能树中的可见性只能由推送后 macOS CI 验证；未推送、未建标签、未发布。
+- **扩展点**：`BoundedPanelModel.allowsTimerRefresh` 是定时轮询唯一覆写点，未来任何追加页面板只需覆写它；`RulePage.reportsOffset` 是旧核心能力唯一判定点，`RulePagination.supportsPaging`/`showsLimitedRange` 是状态机唯一消费点，将来核心若给规则页加显式能力位只需扩展这两处；`RulePagination.pageSize` 仍是窗口唯一定义，两个面板的 `prefix(pageSize)` 仍各自是唯一截断点；三个新增标识与文案键是 S3c UI 用例的稳定接口。
+- **提交范围**：`Services/APIModels.swift`、`Services/PanelModels.swift`、`UI/PanelViews.swift`、`Resources/Localizable.xcstrings`、`MelonARCTests/APIModelsTests.swift`、`MelonARCTests/PanelStateTests.swift` 与本记录；简报 `.b49-s3-f09-s3b-brief.md` 提交前删除，不进仓库；只本地提交、不推送。
+
+## F09 第 3 小步拆细 S3c — 文案核齐、UI 用例与收尾（2026-12-21）
+
+- **基线**：本地 HEAD `f394d47`（F09 S3b，未推送），工作树仅剩 2 份未跟踪简报（原整包 `.b49-s3-f09-s3-brief.md` 与本步 `.b49-s3-f09-s3c-brief.md`）。S3 拆细计划见工作区外的拆分进度日志（「F09 S3 拆细计划」节），本步是第 3 项也是最后一项。严格按简报收尾：未碰 Go、`ci.yml`、键盘用例、`check-strings.py` 与产品代码；`LICENSE` 未改，GPL-3.0-only 不变。
+- **完成内容**：
+  - 文案键复核：逐项核对 S3a/S3b 新增的 7 个键 `rules.shown_count`、`rules.next_page`、`rules.retry`、`rules.page_error`、`rules.paging_unavailable`、`policies.limit_hint`、`subscriptions.limit_hint` —— 每个都有 `en`/`zh-Hans` 且 `state: translated`，`%@` 数量与种类一致（分别是 2/0/0/1/0/1/1），且全部由源码字面引用（`Text`/`Button`/`Localization.text`/`Localization.format`）。清理 S3a 起即无字面引用、无运行时拼接引用的 `rules.shown`（已被 `rules.shown_count` 取代），catalog 从 329 键回到 328 键，`check-strings.py` 的未引用 note 从 22 条回到 21 条（S2 基线）。
+  - `check-strings.py` 的 `RUNTIME_FAMILIES` 无需同步：本轮 7 个键都属于字面引用键，没有新增 `error.*`、`core.state.*` 一类运行时拼出的键；脚本逻辑与既有 note 语义未改。
+  - `MelonARCUITests/PanelNavigationUITests.swift` 新增 `testRulesPanelExposesPagingControls()`：沿用 `open("rules", in:)` 与 `element(_:in:)`，在 10 秒窗口内轮询 `rules.shown_count`/`rules.next_page`/`rules.retry`/`rules.page_error`/`rules.paging_unavailable` 任一标识出现；全不出现则 `XCTSkip`（夹具无数据）。出现 `shown_count` 时校验文案含 `/`、`of` 或「显示」；出现 `next_page` 或 `retry` 时校验可点或已禁用。不依赖键盘导航，不改 `.pbxproj`（文件已在 UI 测试目标内）。
+  - 本记录 + F09 完成汇总；提交前删除 `.b49-s3-f09-s3c-brief.md` 与原整包简报 `.b49-s3-f09-s3-brief.md`。
+- **关键决策及理由**：
+  - 删除 `rules.shown` 而非保留：S3a 起全仓库只有 catalog 里有该键，且不存在 `rules.\(…)` 形式的动态键构造（已核对 `Localization` 调用点），保留只会留一条永久 note；删除是可逆的 catalog 清理，不动代码与门禁脚本，正好落在 S3a/S3b 明确留给本步的「是否清理」决策点上。
+  - UI 用例仿 F08 S4 的「标识/状态断言 + 夹具受限 `XCTSkip`」：现有 UI 夹具没有「206 条规则、两页」的构造入口，写死下一页按钮或行数会变成必红断言；因此用「任一稳定标识出现」作为前置，并把旧核心说明与页错误也列为可接受的合法状态，避免把合法状态误判成失败。不新增截图附件、不引入键盘事件。
+  - 苹果原生优先：用例只用 XCUITest 的 `XCUIApplication`/`XCUIElement`/`XCTSkip` 与既有辅助函数；面板数量、协议清单、页大小数字均未写死。官方参考 developer.apple.com/documentation/xctest/xcuiapplication、/documentation/xctest/xctskip。
+- **当前状态与实跑结果**（本步实跑，未跑的不声称）：
+  - `~/sdks/swift-6.4.2-RELEASE-ubuntu24.04/usr/bin/swiftc -swift-version 5 -parse apps/macos/MelonARCUITests/PanelNavigationUITests.swift`：退出码 0、无输出。本机无 Xcode/XCUITest/SwiftUI 模块，parse 只是静态语法检查；**新增 UI 用例本机无 Xcode 未执行**，只能由推送后的 macOS CI 实跑。
+  - `python3 apps/macos/scripts/check-project.py`：通过（174 对象、33 应用源、31 测试源、1 UI 测试源，与基线一致）。
+  - `python3 apps/macos/scripts/check-strings.py`：通过（**328 键、226 字面引用、2 语言**；21 条 note，回到 S2 基线）；另用独立脚本逐键核对 7 个键的双语值、`state` 与 `%@` 形状，全部一致。
+  - Linux harness `~/workspace/projects/melonarc-linux-tests/run.sh`：**107 项 / 106 过 / 1 败**，与 S3b 一致；唯一失败 `CoreSupervisorTests.testACoreThatNeverAnswersFailsAtTheEndOfTheBudget`（"the budget never expired"）为已知 Linux Foundation 行为差异，非产品 bug，`run.sh` 因该失败退出码 1。本步改动文件（UI 测试与 catalog）都不在 harness 编译清单内。
+  - `git diff --check` 干净；改动文件与新增行命名红线 grep（历史清单，含产品名子串的普通词）零命中。本步无 Go 改动，未跑 Go 构建/测试；未跑 Xcode/xcodebuild/XCUITest/macOS CI；未推送、未建标签、未发布。
+- **遗留与下一步**：推送后由 macOS CI 实跑新增 UI 用例与 `PanelStateTests` 的模型层用例，并复跑 Go 与 macOS 单测；键盘导航相关验收仍待 GPT/用户定夺（本步未碰 `ci.yml` 与键盘用例）；UI 夹具仍缺「多页规则表」构造入口，因此 UI 层只有标识/状态级断言，更强的数据级分页断言待夹具支持后补强。详见下方 F09 完成汇总。
+- **扩展点**：`rules.*` 分页标识与 `element(_:in:)` 辅助函数是后续 UI 用例的稳定接口；`check-strings.py` 的字面引用扫描 + `RUNTIME_FAMILIES` 家族清单仍是文案门禁唯一扩展点，将来若有运行时拼出的规则文案键再在此登记；catalog 键值化、面板数与协议清单未写死。
+- **提交范围**：`MelonARCUITests/PanelNavigationUITests.swift`、`Resources/Localizable.xcstrings` 与本记录、F09 完成汇总；两份简报提交前删除，不进仓库；只本地提交、不推送。
+
+## F09 完成汇总 — 规则分页后端、模型与界面（2026-12-21）
+
+- **五笔本地提交（均未推送）**：
+  - S1 `307c6cf`：Go 后端 `internal/api/paging.go` 统一分页词汇与 `PagePolicy`，`GET /v1/rules` 增 `offset`/`version`，`rules.Program.RulePage`、`daemonState.rulesVersion` 与 18 项新用例。
+  - S2 `bd1da9a`：Swift `RulePage` 容错解码、纯 Foundation 状态机 `RulePagination`、`APIEndpoint/APIClient.rules(limit:offset:)`、`RulesModel` 注入点与三个分页入口、13 项新测试（10 项 Linux harness 实跑 + 3 项 CI 模型用例）。
+  - S3a `d5cab9f`：`RulesView` 接入 `rulePagination`（`rules.shown_count`/`next_page`/`retry`/`page_error` 标识与同名文案键）、`visiblePhase` 与 `retryFirstPage` 接线。
+  - S3b `f394d47`：`allowsTimerRefresh` 定时刷新钩子（附加页跨刷新保留）、`RulePage.reportsOffset` 与 `supportsPaging`/`showsLimitedRange` 旧核心兼容、两个列表上限说明、2 项纯逻辑用例 + 1 项模型用例。
+  - S3c（本提交，`macos: cover rules pagination controls in UI tests (F09 S3c)`）：7 个文案键核齐与 `rules.shown` 清理、规则分页控件 UI 用例、本汇总与收尾。
+- **最终能力**：核心按窗口返回编译后的规则表并回送快照版本；壳用 200 条窗口首取、可追加下一页、页失败保留已读行并重试；跨页版本或总数变化（含旧核心无 `version`）会丢弃旧行重取首页；旧核心不回送 `offset` 时只显示已取范围并给出可读说明，不提供翻页；定时刷新不会收回已追加页；策略组/订阅列表达到上限时有中性上限说明。文案全程键值化中英成对。
+- **验证汇总**：S1 的 Go `build`/`vet`/`test ./...` 全过、`go test -v` 条目 1456/1435/21/0（基线 1438/1417/21/0，净增 18）；Linux Swift harness 从 S2 前的 95 项 / 94 过 / 1 败增长到 S2 后 105/104/1、S3b/S3c 后 **107/106/1**，净增 12 项纯逻辑用例且全部实跑通过，Go 侧 21 项固定跳过名单与 harness 唯一已知 Linux Foundation 差异均不变；`check-project.py` 174 对象 / 33 应用源 / 31 测试源 / 1 UI 测试源；`check-strings.py` 328 键 / 226 字面引用 / 2 语言；`gofmt -l .`、`git diff --check` 干净；命名红线零命中，`LICENSE` 与 `go.mod` 未改，GPL-3.0-only 不变。本机无 Xcode/SwiftUI/XCUITest，所有 XCUITest 用例与 Combine 模型用例（含 `PanelStateTests` 的 4 项规则分页用例）只做了静态 parse 或临时替身 typecheck，未真机执行。
+- **遗留**：① 推送后由 macOS CI 实跑 Go + macOS 单测/UI 测试，特别是新增 UI 用例与 `PanelStateTests` 用例的首次真实验证；② 键盘导航相关验收待 GPT/用户定夺，本轮未改 `ci.yml` 与键盘用例；③ `version` 是进程内单调计数，核心重启后归 0，跨进程持久身份未定义（S1 决策，当前壳每次启动新核心够用）；④ UI 夹具缺「多页规则表」构造入口，UI 层只有标识/状态级断言，数据级分页断言待夹具支持后补强；⑤ 附加页显示期间 `lastUpdated` 暂停更新（S3b 决策的副作用）。
+- **状态**：F09 全部小步完成，工作树除后续任务的简报外干净；未推送、未建标签、未发布，等用户确认后再推送并查 CI。红线（无商业产品名、GPL-3.0-only、苹果原生优先、扩展接口、只本地提交）全程保持。

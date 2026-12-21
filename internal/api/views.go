@@ -166,11 +166,16 @@ type RuleView struct {
 	NoResolve bool   `json:"no_resolve,omitempty"`
 }
 
-// RuleListView is a page of compiled rules.
+// RuleListView is a page of compiled rules. Offset, Limit and Total echo the
+// requested window against the whole list; RuleView.Index is global. Version is
+// optional on the wire (zero is omitted) so a client talking to a core without
+// the field can read a missing value as zero.
 type RuleListView struct {
-	Total int        `json:"total"`
-	Limit int        `json:"limit"`
-	Rules []RuleView `json:"rules"`
+	Total   int             `json:"total"`
+	Offset  int             `json:"offset"`
+	Limit   int             `json:"limit"`
+	Version SnapshotVersion `json:"version,omitempty"`
+	Rules   []RuleView      `json:"rules"`
 }
 
 // PolicyView is one policy group with its current selection and health.
@@ -587,10 +592,11 @@ type SubscriptionRefreshView struct {
 type Provider interface {
 	Status(ctx context.Context) StatusView
 	Config(ctx context.Context) ConfigView
-	// Rules returns at most limit rules. A limit of zero lets the provider pick
-	// a page size, which keeps a large rule set from being serialised by
-	// accident.
-	Rules(ctx context.Context, limit int) RuleListView
+	// Rules returns at most limit rules starting at offset, in global order.
+	// A limit of zero lets the provider pick a page size, which keeps a large
+	// rule set from being serialised by accident. An offset past the end returns
+	// an empty page with the real total and the current snapshot version.
+	Rules(ctx context.Context, offset, limit int) RuleListView
 	Policies(ctx context.Context) []PolicyView
 	Explain(ctx context.Context, req ExplainRequest) (ExplainView, error)
 	// Inbound reports the counters of the local listeners and of the failure

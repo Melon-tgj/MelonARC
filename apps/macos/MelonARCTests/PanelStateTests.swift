@@ -107,4 +107,120 @@ final class PanelStateTests: XCTestCase {
             XCTFail("expected unauthorized, got \(String(describing: model.result(for: "demo")?.failure))")
         }
     }
+
+    // MARK: - Rules paging model
+
+    private func rulePage(offset: Int, limit: Int, version: Int = 1) -> RulePage {
+        let end = min(offset + limit, 206)
+        return RulePage(
+            total: 206,
+            offset: offset,
+            limit: limit,
+            version: version,
+            rules: (offset..<end).map { index in
+                RuleView(
+                    index: index,
+                    type: index == 205 ? "FINAL" : "DOMAIN",
+                    payload: nil,
+                    target: "DIRECT",
+                    source: nil,
+                    line: nil,
+                    noResolve: nil
+                )
+            }
+        )
+    }
+
+    func testRulesModelLoadsTwoPagesThroughAnInjectedLoader() async throws {
+        let log = RulePageLog()
+        let model = RulesModel(client: nil) { offset, limit in
+            log.offsets.append(offset)
+            log.limits.append(limit)
+            return self.rulePage(offset: offset, limit: limit)
+        }
+
+        let snapshot = try await model.loadRulesFirstPage()
+        if case .rules(let rows, let total) = snapshot {
+            XCTAssertEqual(rows.count, 200)
+            XCTAssertEqual(total, 206)
+        } else {
+            XCTFail("the first page should return a rules snapshot")
+        }
+        XCTAssertEqual(model.rules.count, 200)
+        XCTAssertEqual(model.total, 206)
+        XCTAssertTrue(model.rulePagination.hasMore)
+
+        try await model.loadMoreRules()
+        XCTAssertEqual(model.rules.count, 206)
+        XCTAssertEqual(model.rulePagination.rules.map(\.index), Array(0..<206))
+        XCTAssertEqual(model.rules.last?.type, "FINAL")
+        XCTAssertFalse(model.rulePagination.hasMore)
+        XCTAssertEqual(log.offsets, [0, 200])
+        XCTAssertEqual(log.limits, [200, 200])
+    }
+
+    func testRulesModelKeepsTheFirstPageAndRetriesAFailedSecondPage() async throws {
+        let log = RulePageLog()
+        let model = RulesModel(client: nil) { offset, limit in
+            log.offsets.append(offset)
+            log.limits.append(limit)
+            if log.offsets.count == 2 { throw APIError.transport(.timedOut, "timeout") }
+            return self.rulePage(offset: offset, limit: limit)
+        }
+
+        try await model.loadRulesFirstPage()
+        do {
+            try await model.loadMoreRules()
+            XCTFail("a timed-out second page should report an error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.code, "request_timeout")
+        }
+        XCTAssertEqual(model.rules.count, 200)
+        XCTAssertEqual(model.rulePagination.currentPageFailure?.code, "request_timeout")
+        XCTAssertTrue(model.rulePagination.hasPageFailure)
+
+        try await model.retryRules()
+        XCTAssertEqual(model.rules.count, 206)
+        XCTAssertEqual(model.rules.last?.type, "FINAL")
+        XCTAssertNil(model.rulePagination.currentPageFailure)
+        XCTAssertEqual(log.offsets, [0, 200, 200])
+    }
+
+    func testRulesModelDeclinesTimerRefreshOnlyWhileExtraPagesAreShown() async throws {
+        let model = RulesModel(client: nil) { offset, limit in
+            self.rulePage(offset: offset, limit: limit)
+        }
+
+        XCTAssertTrue(model.allowsTimerRefresh)
+        try await model.loadRulesFirstPage()
+        XCTAssertTrue(model.allowsTimerRefresh, "the first window still uses the refresh timer")
+        try await model.loadMoreRules()
+        XCTAssertFalse(model.allowsTimerRefresh, "a timer tick would discard the appended window")
+        try await model.loadRulesFirstPage()
+        XCTAssertTrue(model.allowsTimerRefresh, "polling resumes when the list is back to one window")
+    }
+
+    func testRulesModelRereadsTheFirstPageWhenTheSnapshotVersionChanges() async throws {
+        let log = RulePageLog()
+        let model = RulesModel(client: nil) { offset, limit in
+            log.offsets.append(offset)
+            log.limits.append(limit)
+            return self.rulePage(offset: offset, limit: limit, version: log.offsets.count >= 2 ? 2 : 1)
+        }
+
+        try await model.loadRulesFirstPage()
+        try await model.loadMoreRules()
+        XCTAssertEqual(log.offsets, [0, 200, 0], "a changed snapshot must be read again from offset 0")
+        XCTAssertEqual(model.rules.count, 200)
+        XCTAssertEqual(model.rulePagination.source?.version, 2)
+        XCTAssertTrue(model.rulePagination.hasMore)
+        XCTAssertNil(model.rulePagination.currentPageFailure)
+    }
+}
+
+/// Records the offsets and limits a rules loader was asked for. A class so the injected
+/// closure can append without capturing a mutable variable.
+private final class RulePageLog {
+    var offsets: [Int] = []
+    var limits: [Int] = []
 }

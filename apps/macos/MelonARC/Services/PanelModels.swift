@@ -57,12 +57,19 @@ class BoundedPanelModel: ObservableObject {
 
     var isRunning: Bool { timer != nil }
 
+    /// A repeating refresh reads the first window again. Panels that append
+    /// pages can decline it while their extra windows are on screen; manual
+    /// `refresh(force:)` and `start()` keep their existing behaviour, and the
+    /// default leaves every other panel unchanged.
+    var allowsTimerRefresh: Bool { true }
+
     func start() {
         guard timer == nil, api != nil else { return }
         inFlight = false
         refresh()
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            self?.refresh()
+            guard let self, self.allowsTimerRefresh else { return }
+            self.refresh()
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -404,18 +411,142 @@ final class SubscriptionsModel: BoundedPanelModel {
 }
 
 final class RulesModel: BoundedPanelModel {
+    /// Loads one window of the compiled rule table (offset, limit). Production
+    /// uses `APIClient.rules(limit:offset:)`; tests and previews inject their own
+    /// loader without needing a running core, in the same way as the
+    /// subscription detail model.
+    typealias RuleLoader = (Int, Int) async throws -> RulePage
+
+    private struct PageRequest {
+        let generation: Int
+        let offset: Int
+    }
+
     @Published private(set) var rules: [RuleView] = []
     @Published private(set) var total = 0
+    @Published private(set) var rulePagination = RulePagination()
 
+    private let ruleLoader: RuleLoader?
+
+    init(client: APIClient?, ruleLoader: RuleLoader? = nil) {
+        self.ruleLoader = ruleLoader
+        super.init(client: client, pageSize: RulePagination.pageSize)
+    }
+
+    /// Only the first window may be polled. Once another window has been read,
+    /// a timer tick would call `loadRulesFirstPage()` and throw the appended
+    /// rows away; a source change resets `nextOffset`, so polling resumes by
+    /// itself when the list is back to its first window.
+    override var allowsTimerRefresh: Bool {
+        let pagination = rulePagination
+        return pagination.nextOffset <= pageSize
+            && !pagination.isLoadingFirst
+            && !pagination.isLoadingMore
+    }
+
+    /// The refresh timer, the panel's first read and a source change all use the
+    /// same first-page path, so the rows on screen and the pagination state are
+    /// never two sources of truth.
     override func load(_ api: APIClient) async throws -> PanelLoadSnapshot {
-        let page = try await api.rules(limit: pageSize)
-        return .rules(Array(page.rules.prefix(pageSize)), total: page.total)
+        _ = api
+        return try await loadRulesFirstPage()
     }
 
     override func apply(_ snapshot: PanelLoadSnapshot) {
         guard case .rules(let values, let total) = snapshot else { return }
         rules = values
         self.total = total
+    }
+
+    /// Reads the first window and returns the snapshot the bounded model keeps
+    /// applying to its existing phase, failure and timer machinery.
+    @discardableResult
+    func loadRulesFirstPage() async throws -> PanelLoadSnapshot {
+        let request = await MainActor.run { () -> PageRequest in
+            let generation = rulePagination.beginLoadingFirst()
+            publishPagination()
+            return PageRequest(generation: generation, offset: 0)
+        }
+        return try await receivePage(request)
+    }
+
+    /// Appends the next window. A second call while one is in flight is refused
+    /// by the state machine and issues no request.
+    func loadMoreRules() async throws {
+        guard let request = await beginMore() else { return }
+        _ = try await receivePage(request)
+    }
+
+    /// Repeats only the failed window; rows already read stay on screen.
+    func retryRules() async throws {
+        guard let request = await beginRetry() else { return }
+        _ = try await receivePage(request)
+    }
+
+    private func beginMore() async -> PageRequest? {
+        await MainActor.run { () -> PageRequest? in
+            guard let generation = rulePagination.beginLoadingMore() else { return nil }
+            let request = PageRequest(generation: generation, offset: rulePagination.nextOffset)
+            publishPagination()
+            return request
+        }
+    }
+
+    private func beginRetry() async -> PageRequest? {
+        await MainActor.run { () -> PageRequest? in
+            guard let generation = rulePagination.beginRetry() else { return nil }
+            let request = PageRequest(generation: generation, offset: rulePagination.nextOffset)
+            publishPagination()
+            return request
+        }
+    }
+
+    private func receivePage(_ request: PageRequest) async throws -> PanelLoadSnapshot {
+        let page: RulePage
+        do {
+            page = try await fetchRulePage(offset: request.offset, limit: pageSize)
+        } catch let error as APIError {
+            await MainActor.run {
+                rulePagination.fail(error, generation: request.generation)
+                publishPagination()
+            }
+            throw error
+        } catch {
+            let mapped = APIError.unreachable(error.localizedDescription)
+            await MainActor.run {
+                rulePagination.fail(mapped, generation: request.generation)
+                publishPagination()
+            }
+            throw mapped
+        }
+
+        let outcome = await MainActor.run { () -> RulePagination.ReceiveResult in
+            let result = rulePagination.receive(page, generation: request.generation)
+            publishPagination()
+            return result
+        }
+        if outcome == .sourceChanged {
+            // The rows belonged to another snapshot (or an unexpected offset).
+            // A new generation discards late pages from the one just dropped.
+            return try await loadRulesFirstPage()
+        }
+        return await MainActor.run {
+            .rules(rulePagination.rules, total: rulePagination.total)
+        }
+    }
+
+    private func fetchRulePage(offset: Int, limit: Int) async throws -> RulePage {
+        if let ruleLoader { return try await ruleLoader(offset, limit) }
+        guard let api else { throw APIError.unreachable("the API client is not available") }
+        return try await api.rules(limit: limit, offset: offset)
+    }
+
+    /// Mirrors the state machine into the two published values the existing
+    /// rules view reads. Called on the main actor, where every mutation above
+    /// happens as well.
+    private func publishPagination() {
+        rules = rulePagination.rules
+        total = rulePagination.total
     }
 }
 

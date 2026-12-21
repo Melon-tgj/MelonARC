@@ -264,6 +264,27 @@ func flatten(rules []*Rule, loader *setLoader) ([]*Rule, error) {
 // Rules returns the compiled rules in priority order.
 func (p *Program) Rules() []*Rule { return append([]*Rule(nil), p.rules...) }
 
+// RulePage returns up to limit rules starting at offset in priority order, with
+// their global indices intact. It copies only the requested page so a paged API
+// response does not clone the whole compiled rule set. An offset at or past the
+// end returns a non-nil empty slice. A non-positive limit means the rest of the
+// list, matching the "let the provider choose" convention.
+func (p *Program) RulePage(offset, limit int) []*Rule {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(p.rules) {
+		return []*Rule{}
+	}
+	remaining := len(p.rules) - offset
+	if limit <= 0 || limit > remaining {
+		limit = remaining
+	}
+	out := make([]*Rule, limit)
+	copy(out, p.rules[offset:offset+limit])
+	return out
+}
+
 // Len returns the number of compiled rules.
 func (p *Program) Len() int { return len(p.rules) }
 

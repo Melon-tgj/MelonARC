@@ -4,17 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 )
-
-// maxSkippedPage bounds one page of a subscription's skip detail. A body of four
-// megabytes can carry hundreds of thousands of rejected links, and a client that
-// asks for all of them at once is asking the daemon to serialise the whole list.
-// The same bound is applied by the subscription manager; it lives here as well
-// because a request above it is refused with a reason rather than silently
-// shortened.
-const maxSkippedPage = 500
 
 // handleSubscriptions serves the summary of every declared subscription.
 func (s *Server) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
@@ -121,33 +112,17 @@ func (s *Server) handleSubscriptionRefresh(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, view)
 }
 
-// parseSkippedPage reads the two parameters of a skip-detail page.
+// parseSkippedPage reads the two parameters of a skip-detail page through the
+// shared paging convention.
 //
 // They are separate from the single limit of the other read endpoints because a
 // detail is walked rather than truncated: a client asks for the window it has
-// not shown yet, and the total tells it when to stop.
+// not shown yet, and the total tells it when to stop. Only this endpoint's
+// policy differs; parsing stays in paging.go.
 func parseSkippedPage(r *http.Request) (int, int, error) {
-	q := r.URL.Query()
-	offset, err := parseOffset(q.Get("offset"))
+	page, err := ParsePageParams(r.URL.Query(), SkippedPagePolicy)
 	if err != nil {
 		return 0, 0, err
 	}
-	limit, err := parseLimitWithin(q.Get("limit"), maxSkippedPage)
-	if err != nil {
-		return 0, 0, err
-	}
-	return offset, limit, nil
-}
-
-// parseOffset reads the optional offset parameter.
-func parseOffset(raw string) (int, error) {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(value)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("offset %q is not a non-negative number", raw)
-	}
-	return n, nil
+	return page.Offset, page.Limit, nil
 }

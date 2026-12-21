@@ -23,10 +23,6 @@ import (
 	"github.com/melon-tgj/melonarc/internal/sysproxy"
 )
 
-// defaultRulePage is the number of rules returned when the client does not ask
-// for a specific page. A large rule set is never serialised in full by default.
-const defaultRulePage = 1000
-
 // daemonState adapts the compiled configuration to the API views.
 //
 // A reload replaces the whole routing configuration while the API is answering
@@ -43,6 +39,11 @@ type daemonState struct {
 	// dialers owns the resources outbounds keep between connections. It is
 	// part of the snapshot so a reload can retire the set it replaced.
 	dialers *outbound.Set
+
+	// rulesVersion is a monotonic identity for the compiled rule snapshot. It
+	// advances only when install swaps in a different *rules.Program, so a paged
+	// client can tell that page N and page N+1 came from the same snapshot.
+	rulesVersion api.SnapshotVersion
 
 	// commitMu is the reload commit point. A reload takes it to read the pins
 	// in force and to swap the routing state in, and SelectPolicy takes it to
@@ -118,13 +119,17 @@ type systemProxyStatus interface {
 	Status() sysproxy.Status
 }
 
-// stateSnapshot is the part of the state a reload replaces.
+// stateSnapshot is the part of the state a reload replaces. rulesVersion is
+// read from here so a paged answer takes the program and its identity in one
+// atomic read; install derives it rather than trusting the value a caller put
+// into the snapshot it is about to install.
 type stateSnapshot struct {
-	cfg      *config.Config
-	program  *rules.Program
-	registry *policy.Registry
-	resolver *dns.Resolver
-	dialers  *outbound.Set
+	cfg          *config.Config
+	program      *rules.Program
+	registry     *policy.Registry
+	resolver     *dns.Resolver
+	dialers      *outbound.Set
+	rulesVersion api.SnapshotVersion
 }
 
 // snapshot returns the configuration currently in force.
@@ -133,7 +138,7 @@ func (s *daemonState) snapshot() stateSnapshot {
 	defer s.mu.RUnlock()
 	return stateSnapshot{
 		cfg: s.cfg, program: s.program, registry: s.registry,
-		resolver: s.resolver, dialers: s.dialers,
+		resolver: s.resolver, dialers: s.dialers, rulesVersion: s.rulesVersion,
 	}
 }
 
@@ -149,10 +154,17 @@ func (s *daemonState) install(next stateSnapshot) stateSnapshot {
 	defer s.mu.Unlock()
 	previous := stateSnapshot{
 		cfg: s.cfg, program: s.program, registry: s.registry,
-		resolver: s.resolver, dialers: s.dialers,
+		resolver: s.resolver, dialers: s.dialers, rulesVersion: s.rulesVersion,
 	}
 	s.cfg, s.program, s.registry, s.resolver, s.dialers =
 		next.cfg, next.program, next.registry, next.resolver, next.dialers
+	// A compiled program is immutable, so its pointer identity is a valid
+	// snapshot identity. The version advances only when a different program is
+	// installed; it lets paged clients detect a reload that would otherwise mix
+	// pages from different rule sets, without ever rewriting the rules.
+	if next.program != previous.program {
+		s.rulesVersion = previous.rulesVersion + 1
+	}
 	s.resolvers.Store(next.resolver)
 	return previous
 }
@@ -303,21 +315,26 @@ func (s *daemonState) systemProxyStateView(configured bool, pending []string) ap
 }
 
 // Rules implements api.Provider.
-func (s *daemonState) Rules(_ context.Context, limit int) api.RuleListView {
-	program := s.snapshot().program
+func (s *daemonState) Rules(_ context.Context, offset, limit int) api.RuleListView {
+	snap := s.snapshot()
+	program := snap.program
 	if limit <= 0 {
-		limit = defaultRulePage
+		limit = api.RulePagePolicy.DefaultLimit
 	}
-	all := program.Rules()
-	total := len(all)
-	if limit > total {
-		limit = total
+	if offset < 0 {
+		offset = 0
 	}
-	rules := make([]api.RuleView, 0, limit)
-	for _, r := range all[:limit] {
+	total := program.Len()
+	page := program.RulePage(offset, limit)
+	rules := make([]api.RuleView, 0, len(page))
+	for _, r := range page {
 		rules = append(rules, ruleView(r))
 	}
-	return api.RuleListView{Total: total, Limit: limit, Rules: rules}
+	// offset/limit echo the request; version is the identity of the compiled
+	// snapshot so a client paging across a reload can detect the mismatch.
+	// Offset past the end returns an empty page with the real total, not an
+	// error, so a client that walked to the end does not need a special case.
+	return api.RuleListView{Total: total, Offset: offset, Limit: limit, Version: snap.rulesVersion, Rules: rules}
 }
 
 // Policies implements api.Provider.

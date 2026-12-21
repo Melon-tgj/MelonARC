@@ -315,6 +315,41 @@ func TestStats(t *testing.T) {
 	}
 }
 
+func TestProgramRulePage(t *testing.T) {
+	p := compileLines(t, []string{
+		"DOMAIN,a.example.com,DIRECT",
+		"DOMAIN,b.example.com,PROXY",
+		"FINAL,REJECT",
+	}, Options{})
+	if got := len(p.Rules()); got != 3 {
+		t.Fatalf("Rules len = %d", got)
+	}
+	page := p.RulePage(1, 1)
+	if len(page) != 1 || page[0].Payload != "b.example.com" || page[0].Index() != 1 {
+		t.Fatalf("page = %+v", page)
+	}
+	// The page is a copy; mutating it must not corrupt the compiled program.
+	page[0] = &Rule{Kind: KindFinal, Target: "BROKEN"}
+	if p.Rules()[1].Payload != "b.example.com" {
+		t.Fatalf("program mutated: %+v", p.Rules()[1])
+	}
+	if got := p.RulePage(99, 10); got == nil || len(got) != 0 {
+		t.Fatalf("past end = %+v, want a non-nil empty page", got)
+	}
+	if got := p.RulePage(3, 1); got == nil || len(got) != 0 {
+		t.Fatalf("offset at the end = %+v, want a non-nil empty page", got)
+	}
+	if got := p.RulePage(2, 1); len(got) != 1 || got[0].Index() != 2 || got[0].Kind != KindFinal {
+		t.Fatalf("last rule = %+v", got)
+	}
+	if got := p.RulePage(0, 0); len(got) != 3 {
+		t.Fatalf("zero limit should return rest: %d", len(got))
+	}
+	if got := p.RulePage(-1, 2); len(got) != 2 || got[0].Payload != "a.example.com" {
+		t.Fatalf("negative offset = %+v", got)
+	}
+}
+
 func TestRulesCopyIsImmutable(t *testing.T) {
 	p := compileLines(t, []string{"DOMAIN,example.com,Proxy", "FINAL,DIRECT"}, Options{})
 	rules := p.Rules()
