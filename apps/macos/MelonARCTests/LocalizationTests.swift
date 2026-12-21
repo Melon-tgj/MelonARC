@@ -32,7 +32,13 @@ final class LocalizationTests: XCTestCase {
             "error.unprocessable_entity", "error.internal_error",
             "error.data_directory_changed", "common.not_implemented",
             "settings.system_proxy.enabled", "settings.tun.note",
-            "subscriptions.action.add", "subscriptions.empty.title",
+            "subscriptions.action.add", "subscriptions.action.edit",
+            "subscriptions.editor.edit_title", "subscriptions.action.save_changes",
+            "subscriptions.update_failed", "subscriptions.action.delete",
+            "subscriptions.delete.confirm_title", "subscriptions.delete.confirm_message",
+            "subscriptions.delete.failure_title", "subscriptions.delete.references_header",
+            "subscriptions.delete.kind.group", "subscriptions.delete.kind.rule",
+            "subscriptions.delete.success", "subscriptions.empty.title",
             "connections.empty.title", "panel.state.loading", "panel.state.retry",
             "overview.proxy_source.unknown", "overview.state.unknown",
             "overview.default_target.unknown", "overview.default_target.unset",
@@ -72,7 +78,8 @@ final class LocalizationTests: XCTestCase {
         let root = try catalog()
         let strings = try XCTUnwrap(root["strings"] as? [String: Any])
         for key in [
-            "startup.first_config_written", "policies.health", "connections.bytes", "settings.error",
+            "subscriptions.delete.confirm_message", "subscriptions.delete.success",
+            "connections.bytes", "settings.error",
             "policies.default_route.sheet.from", "policies.default_route.sheet.to",
             "policies.default_route.sheet.front_count",
         ] {

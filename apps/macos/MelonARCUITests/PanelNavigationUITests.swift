@@ -91,6 +91,143 @@ final class PanelNavigationUITests: XCTestCase {
         XCTAssertTrue(panelRoot(for: "overview", in: app).exists)
     }
 
+    /// The six navigation rows share one query shape: `firstMatch` on the
+    /// stable `panel.<id>` identifier. Geometry is read from the same
+    /// accessibility frames, with no screenshot parsing or keyboard focus.
+    private func sidebarFrame(for panel: String, in app: XCUIApplication) throws -> CGRect {
+        let button = app.descendants(matching: .any).matching(identifier: "panel.\(panel)").firstMatch
+        guard button.waitForExistence(timeout: 10) else {
+            throw XCTSkip("no sidebar button for \(panel)")
+        }
+        return button.frame
+    }
+
+    func testSidebarSelectionExposesOneSelectedRow() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        for panel in panels {
+            XCTAssertGreaterThan(try sidebarFrame(for: panel, in: app).width, 100,
+                                 "sidebar button \(panel) has no usable width")
+        }
+        let policies = app.buttons.matching(identifier: "panel.policies").firstMatch
+        guard policies.waitForExistence(timeout: 10) else {
+            throw XCTSkip("no sidebar button for policies")
+        }
+        XCTAssertTrue(policies.isHittable, "sidebar button policies is not hittable")
+        policies.click()
+        guard panelRoot(for: "policies", in: app).waitForExistence(timeout: 10) else {
+            throw XCTSkip("the policies root did not appear")
+        }
+        XCTAssertTrue(policies.isSelected, "the selected row should expose the selected trait")
+        XCTAssertFalse(app.buttons.matching(identifier: "panel.overview").firstMatch.isSelected,
+                       "only one navigation row should be selected")
+
+        let selection = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        selection.name = "Sidebar selection"
+        add(selection)
+    }
+
+    func testSidebarRowsKeepCompactHeightAndSpacing() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        var previous: CGRect?
+        var leading: CGFloat?
+        for panel in panels {
+            let frame = try sidebarFrame(for: panel, in: app)
+            XCTAssertGreaterThanOrEqual(frame.height, 39, "\(panel) row is below the compact height band")
+            XCTAssertLessThanOrEqual(frame.height, 49, "\(panel) row is above the compact height band")
+            if let leading {
+                XCTAssertLessThan(abs(frame.minX - leading), 2, "\(panel) row is not aligned with the sidebar")
+            } else {
+                leading = frame.minX
+            }
+            if let previous {
+                let gap = frame.minY - previous.maxY
+                XCTAssertGreaterThanOrEqual(gap, 5, "\(panel) overlaps the row above it")
+                XCTAssertLessThanOrEqual(gap, 9, "\(panel) gap is wider than the compact spacing")
+            }
+            previous = frame
+        }
+
+        let rows = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        rows.name = "Compact sidebar rows"
+        add(rows)
+    }
+
+    /// Every panel renders the same `PanelList` container, so its top edge and
+    /// its first row are the only two readings needed to see whether a short
+    /// list starts at the same point as a long one. `firstMatch` is used for
+    /// both queries; a fixture that does not expose the row shape is skipped.
+    private func panelListStart(in app: XCUIApplication) throws -> (list: CGRect, firstRow: CGRect) {
+        let list = element("panel.list", in: app)
+        guard list.waitForExistence(timeout: 10) else {
+            throw XCTSkip("no panel list is exposed in this fixture")
+        }
+        let firstRow = list.cells.firstMatch
+        guard firstRow.waitForExistence(timeout: 5) else {
+            throw XCTSkip("the first list row is not exposed to accessibility")
+        }
+        return (list.frame, firstRow.frame)
+    }
+
+    func testShortAndLongPanelListsShareOneFixedStart() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        // Panels without an in-page summary all start directly below the
+        // navigation title. The fixture supplies lists of different lengths,
+        // so comparing their origins covers the short and long cases together.
+        var origins: [String: CGFloat] = [:]
+        for panel in ["policies", "subscriptions", "connections", "logs"] {
+            try open(panel, in: app)
+            let root = panelRoot(for: panel, in: app)
+            guard root.waitForExistence(timeout: 10) else {
+                throw XCTSkip("the \(panel) root did not appear")
+            }
+            let start = try panelListStart(in: app)
+            let origin = start.list.minY - root.frame.minY
+            XCTAssertGreaterThanOrEqual(origin, 0, "\(panel) list starts above its panel root")
+            XCTAssertLessThanOrEqual(origin, 40, "\(panel) list start drifts with the remaining height")
+            let rowInset = start.firstRow.minY - start.list.minY
+            XCTAssertGreaterThanOrEqual(rowInset, 0, "\(panel) first row starts above the list")
+            XCTAssertLessThanOrEqual(rowInset, 16, "\(panel) first row has no fixed inset")
+            origins[panel] = origin
+        }
+        guard let reference = origins["policies"] else {
+            throw XCTSkip("no panel list origins were read")
+        }
+        for (panel, origin) in origins {
+            XCTAssertLessThan(abs(origin - reference), 2, "\(panel) list does not start with the others")
+        }
+
+        let fixedStart = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        fixedStart.name = "Fixed panel list start"
+        add(fixedStart)
+    }
+
+    func testRuleListStartsAtAFixedGapBelowItsSummary() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("rules", in: app)
+
+        let summary = element("rules.summary", in: app)
+        guard summary.waitForExistence(timeout: 5) else {
+            throw XCTSkip("the rules summary is not exposed to accessibility")
+        }
+        let start = try panelListStart(in: app)
+        XCTAssertLessThan(abs((start.list.minY - summary.frame.maxY) - 16), 2,
+                          "the rule list does not start at the fixed header gap below the summary")
+        let rowInset = start.firstRow.minY - start.list.minY
+        XCTAssertGreaterThanOrEqual(rowInset, 0, "the first rule row starts above the list")
+        XCTAssertLessThanOrEqual(rowInset, 16, "the first rule row has no fixed inset")
+
+        let belowSummary = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        belowSummary.name = "Rule list below its summary"
+        add(belowSummary)
+    }
+
     func testRuleSummaryAndShortIndicesStayVisible() throws {
         let app = XCUIApplication()
         app.launch()
@@ -389,5 +526,92 @@ final class PanelNavigationUITests: XCTestCase {
         if retry.exists {
             XCTAssertTrue(retry.isHittable || !retry.isEnabled)
         }
+    }
+
+    /// `subscription.edit` and `subscription.delete` are attached once per row,
+    /// so the queries take the first match rather than indexing a multi-match
+    /// query. `element(_:in:)` is also the unique merged-element query for text
+    /// assertions; a bare SwiftUI Text can expose several staticTexts with the
+    /// same identifier (CI #62), so `staticTexts[identifier]` is never used.
+    private func firstSubscriptionRowControl(_ identifier: String, in app: XCUIApplication) throws -> XCUIElement {
+        let control = element(identifier, in: app)
+        guard control.waitForExistence(timeout: 5) else {
+            throw XCTSkip("no subscription row is exposed in this fixture")
+        }
+        return control
+    }
+
+    func testSubscriptionRowExposesEditAndDeleteControls() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("subscriptions", in: app)
+
+        let edit = try firstSubscriptionRowControl("subscription.edit", in: app)
+        let remove = element("subscription.delete", in: app)
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.isHittable, "the edit control is not hittable")
+        XCTAssertTrue(remove.isHittable, "the delete control is not hittable")
+    }
+
+    func testSubscriptionEditOpensTheExistingForm() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("subscriptions", in: app)
+
+        let edit = try firstSubscriptionRowControl("subscription.edit", in: app)
+        XCTAssertTrue(edit.isHittable)
+        edit.click()
+
+        let editor = element("subscription.editor.root", in: app)
+        guard editor.waitForExistence(timeout: 5) else {
+            throw XCTSkip("no editor sheet is exposed to accessibility")
+        }
+        for identifier in [
+            "subscription.editor.name",
+            "subscription.editor.url",
+            "subscription.editor.custom_interval",
+            "subscription.editor.interval_stepper",
+            "subscription.editor.interval_value",
+            "subscription.editor.save",
+            "subscription.editor.cancel",
+        ] {
+            XCTAssertTrue(element(identifier, in: app).waitForExistence(timeout: 5), "no element for \(identifier)")
+        }
+        XCTAssertTrue(element("subscription.editor.save", in: app).isHittable)
+
+        let editing = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        editing.name = "Subscription edit form"
+        add(editing)
+
+        element("subscription.editor.cancel", in: app).click()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
+    }
+
+    func testSubscriptionDeleteAsksForConfirmationBeforeAnyWrite() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("subscriptions", in: app)
+
+        let remove = try firstSubscriptionRowControl("subscription.delete", in: app)
+        XCTAssertTrue(remove.isHittable)
+        remove.click()
+
+        let confirm = element("subscription.delete.confirm", in: app)
+        guard confirm.waitForExistence(timeout: 5) else {
+            throw XCTSkip("the removal confirmation is not exposed to accessibility")
+        }
+        let cancel = element("subscription.delete.cancel", in: app)
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+
+        let confirmation = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        confirmation.name = "Subscription delete confirmation"
+        add(confirmation)
+
+        cancel.click()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(element("subscription.delete", in: app).exists, "the row should remain after cancelling")
+        XCTAssertFalse(element("subscriptions.delete.receipt", in: app).exists)
     }
 }

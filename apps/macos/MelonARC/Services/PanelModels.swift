@@ -232,10 +232,17 @@ final class SubscriptionsModel: BoundedPanelModel {
     @Published private(set) var creating = false
     @Published private(set) var skippedPagination = SubscriptionSkippedPagination()
 
+    private let configurationURL: URL?
     private let refreshLoader: RefreshLoader?
     private let skippedLoader: SkippedLoader?
 
-    init(client: APIClient?, refreshLoader: RefreshLoader? = nil, skippedLoader: SkippedLoader? = nil) {
+    init(
+        client: APIClient?,
+        configurationURL: URL? = nil,
+        refreshLoader: RefreshLoader? = nil,
+        skippedLoader: SkippedLoader? = nil
+    ) {
+        self.configurationURL = configurationURL
         self.refreshLoader = refreshLoader
         self.skippedLoader = skippedLoader
         super.init(client: client)
@@ -268,6 +275,50 @@ final class SubscriptionsModel: BoundedPanelModel {
             )
             let view = try await api.createSubscription(request)
             await MainActor.run { lastCreatedName = view.name }
+            refresh(force: true)
+            return view
+        } catch {
+            recordWriteFailure(error)
+            throw error
+        }
+    }
+
+    /// The values the edit form starts from. The declaration is read once, when
+    /// the sheet opens; the core remains the authority for the write.
+    func editDraft(named name: String) -> SubscriptionEditDraft {
+        SubscriptionEditDraft(
+            name: name,
+            declaration: SubscriptionDeclarationReader.declaration(named: name, at: configurationURL)
+        )
+    }
+
+    /// Replaces one declaration. On success the list is read again so the panel
+    /// shows the new refresh state; failures travel back to the form and are
+    /// also recorded as a write failure, as on every other write.
+    func update(name: String, url: String, intervalSeconds: Int64?) async throws -> SubscriptionView {
+        guard let api else { throw APIError.unreachable("the API client is not available") }
+        clearWriteFailure()
+        do {
+            let view = try await api.updateSubscription(
+                name,
+                request: SubscriptionUpdateRequest(url: url, intervalSeconds: intervalSeconds)
+            )
+            refresh(force: true)
+            return view
+        } catch {
+            recordWriteFailure(error)
+            throw error
+        }
+    }
+
+    /// Removes one declaration. The answer reports how many nodes the removed
+    /// group held before deletion; failures go back to the caller so the panel
+    /// can name the references that have to be edited first.
+    func remove(name: String) async throws -> SubscriptionDeleteView {
+        guard let api else { throw APIError.unreachable("the API client is not available") }
+        clearWriteFailure()
+        do {
+            let view = try await api.deleteSubscription(name)
             refresh(force: true)
             return view
         } catch {

@@ -76,6 +76,10 @@ private enum SubscriptionField: Hashable {
 struct SubscriptionEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: SubscriptionsModel
+    /// Nil is the existing create form. An edit form carries the values read
+    /// from the declaration, and its name is display-only because PUT names the
+    /// subscription in the path.
+    let draft: SubscriptionEditDraft?
 
     @State private var name = ""
     @State private var url = ""
@@ -87,6 +91,27 @@ struct SubscriptionEditorView: View {
     @State private var formError: String?
     @State private var submitting = false
     @FocusState private var focusedField: SubscriptionField?
+
+    init(model: SubscriptionsModel, draft: SubscriptionEditDraft? = nil) {
+        self.model = model
+        self.draft = draft
+        _name = State(initialValue: draft?.name ?? "")
+        _url = State(initialValue: draft?.url ?? "")
+        _usesCustomInterval = State(initialValue: true)
+        _intervalMinutes = State(initialValue: draft?.intervalMinutes ?? 360)
+    }
+
+    private var isEditing: Bool { draft != nil }
+
+    private var title: String {
+        if isEditing { return Localization.text("subscriptions.editor.edit_title") }
+        return Localization.text("subscriptions.action.add")
+    }
+
+    private var saveLabel: String {
+        if isEditing { return Localization.text("subscriptions.action.save_changes") }
+        return Localization.text("subscriptions.action.save")
+    }
 
     private var idealHeight: CGFloat {
         var height = LayoutMetrics.Sheet.defaultHeight
@@ -100,7 +125,7 @@ struct SubscriptionEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LayoutMetrics.headerGap) {
-            Text(Localization.text("subscriptions.action.add"))
+            Text(title)
                 .font(.title2.weight(.semibold))
                 .frame(minHeight: 24)
             ScrollViewReader { proxy in
@@ -150,12 +175,23 @@ struct SubscriptionEditorView: View {
                 .gridColumnAlignment(.trailing)
                 .frame(width: LayoutMetrics.Sheet.labelColumn, alignment: .trailing)
             VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
-                TextField(Localization.text("subscriptions.field.name"), text: $name)
-                    .focused($focusedField, equals: .name)
-                    .frame(minWidth: LayoutMetrics.Sheet.minimumInputWidth)
-                    .frame(minHeight: LayoutMetrics.Sheet.controlHeight)
-                    .accessibilityIdentifier("subscription.editor.name")
-                    .onSubmit { save() }
+                if isEditing {
+                    Text(name)
+                        .frame(
+                            minWidth: LayoutMetrics.Sheet.minimumInputWidth,
+                            minHeight: LayoutMetrics.Sheet.controlHeight,
+                            alignment: .leading
+                        )
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("subscription.editor.name")
+                } else {
+                    TextField(Localization.text("subscriptions.field.name"), text: $name)
+                        .focused($focusedField, equals: .name)
+                        .frame(minWidth: LayoutMetrics.Sheet.minimumInputWidth)
+                        .frame(minHeight: LayoutMetrics.Sheet.controlHeight)
+                        .accessibilityIdentifier("subscription.editor.name")
+                        .onSubmit { save() }
+                }
                 if let nameError {
                     Text(nameError)
                         .foregroundStyle(.red)
@@ -254,13 +290,13 @@ struct SubscriptionEditorView: View {
     @ViewBuilder
     private var saveButton: some View {
         if #available(macOS 26.0, *) {
-            Button(Localization.text("subscriptions.action.save"), action: save)
+            Button(saveLabel, action: save)
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(submitting)
                 .accessibilityIdentifier("subscription.editor.save")
         } else {
-            Button(Localization.text("subscriptions.action.save"), action: save)
+            Button(saveLabel, action: save)
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(submitting)
@@ -286,9 +322,11 @@ struct SubscriptionEditorView: View {
         intervalError = nil
         formError = nil
 
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let err = SubscriptionNameValidator.validate(trimmedName) {
-            nameError = message(for: err)
+        if !isEditing {
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let err = SubscriptionNameValidator.validate(trimmedName) {
+                nameError = message(for: err)
+            }
         }
 
         if url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -333,13 +371,23 @@ struct SubscriptionEditorView: View {
         guard validate() else { return }
         submitting = true
         let interval = usesCustomInterval ? Int64(intervalMinutes * 60) : nil
+        let submittedURL = url
+        let submittedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
-                _ = try await model.create(
-                    name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                    url: url,
-                    intervalSeconds: interval
-                )
+                if let draft {
+                    _ = try await model.update(
+                        name: draft.name,
+                        url: submittedURL,
+                        intervalSeconds: interval
+                    )
+                } else {
+                    _ = try await model.create(
+                        name: submittedName,
+                        url: submittedURL,
+                        intervalSeconds: interval
+                    )
+                }
                 await MainActor.run { dismiss() }
             } catch let error as APIError {
                 await MainActor.run {
@@ -358,7 +406,8 @@ struct SubscriptionEditorView: View {
     private func apply(_ error: APIError) {
         switch error.code {
         case "invalid_subscription":
-            if nameError == nil, let err = SubscriptionNameValidator.validate(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            if !isEditing, nameError == nil,
+               let err = SubscriptionNameValidator.validate(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 nameError = message(for: err)
                 focusedField = .name
             } else if !validURL {
@@ -367,7 +416,7 @@ struct SubscriptionEditorView: View {
             } else {
                 formError = Localization.text("subscriptions.error.invalid_subscription")
             }
-        case "subscription_conflict":
+        case "subscription_conflict" where !isEditing:
             nameError = Localization.text("subscriptions.error.conflict")
             focusedField = .name
         case "config_changed":
@@ -377,7 +426,11 @@ struct SubscriptionEditorView: View {
         case "bad_request":
             formError = Localization.text("error.bad_request")
         default:
-            formError = Localization.format("subscriptions.create_failed", Localization.errorText(error.code))
+            if isEditing {
+                formError = Localization.format("subscriptions.update_failed", Localization.errorText(error.code))
+            } else {
+                formError = Localization.format("subscriptions.create_failed", Localization.errorText(error.code))
+            }
         }
     }
 }

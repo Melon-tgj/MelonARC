@@ -37,72 +37,42 @@ struct SubscriptionRefreshResultView: View {
     }
 }
 
-private struct ShortListRange: PreferenceKey {
-    static var defaultValue: ClosedRange<CGFloat>? { nil }
-
-    static func reduce(
-        value: inout ClosedRange<CGFloat>?,
-        nextValue: () -> ClosedRange<CGFloat>?
-    ) {
-        guard let next = nextValue() else { return }
-        if let current = value {
-            value = min(current.lowerBound, next.lowerBound)...max(current.upperBound, next.upperBound)
-        } else {
-            value = next
-        }
-    }
-}
-
+/// One fixed inset table for every row and section header in a panel list.
+/// Rows never report their geometry back to the container: the container does
+/// not need it, and measuring it was what let a short list move down the page.
 private struct PanelRowInsets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .listRowInsets(
                 EdgeInsets(
-                    top: LayoutMetrics.rowInsetY,
-                    leading: LayoutMetrics.rowInsetX,
-                    bottom: LayoutMetrics.rowInsetY,
-                    trailing: LayoutMetrics.rowInsetX
+                    top: LayoutMetrics.PanelList.rowInsetY,
+                    leading: LayoutMetrics.PanelList.rowInsetX,
+                    bottom: LayoutMetrics.PanelList.rowInsetY,
+                    trailing: LayoutMetrics.PanelList.rowInsetX
                 )
             )
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: ShortListRange.self,
-                        value: proxy.frame(in: .global).minY...proxy.frame(in: .global).maxY
-                    )
-                }
-            }
     }
 }
 
+/// The shared list container of all panels. The list is laid out from the top
+/// of its proposed height with one fixed inset, so two panels with different
+/// row counts have the same starting point under the title or the summary.
 private struct PanelList<Content: View>: View {
-    let short: Bool
     let content: Content
 
-    @State private var groupRange: ClosedRange<CGFloat>?
-
-    init(short: Bool, @ViewBuilder content: () -> Content) {
-        self.short = short
+    init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     var body: some View {
-        GeometryReader { viewport in
-            List {
-                content
-            }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 0)
-            .padding(.top, extraTop(height: viewport.size.height))
-            .onPreferenceChange(ShortListRange.self) { groupRange = $0 }
+        List {
+            content
         }
-    }
-
-    private func extraTop(height: CGFloat) -> CGFloat {
-        guard short, let range = groupRange else { return 0 }
-        let span = range.upperBound - range.lowerBound
-        guard span > 0 else { return 0 }
-        return max(0, (height - span) / 3)
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
+        .padding(.top, LayoutMetrics.PanelList.topInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("panel.list")
     }
 }
 
@@ -175,12 +145,6 @@ struct PoliciesView: View {
         return false
     }
 
-    private var shortList: Bool {
-        guard case .loaded = model.phase else { return false }
-        let entries = model.policies.reduce(0) { $0 + 1 + $1.members.count }
-        return (1...3).contains(entries)
-    }
-
     var body: some View {
         PanelPage {
             PanelStateView(
@@ -190,7 +154,7 @@ struct PoliciesView: View {
                 symbol: "arrow.triangle.branch",
                 retry: { model.refresh(force: true) },
                 content: {
-                    PanelList(short: shortList) {
+                    PanelList {
                         if let summary = overview.configuration?.routingSummary, let target = defaultTargetLabel(summary) {
                             Section {
                                 Text(target)
@@ -485,16 +449,39 @@ private func policyGroupSummary(_ group: PolicyView) -> String {
     return parts.joined(separator: " · ")
 }
 
+/// A refused removal, kept as a value so the sheet can render the core's
+/// structured references without the panel owning them.
+private struct SubscriptionDeleteFailure: Identifiable {
+    let name: String
+    let error: APIError
+
+    var id: String { name }
+}
+
 struct SubscriptionsView: View {
     @ObservedObject var model: SubscriptionsModel
     @Binding var path: NavigationPath
 
-    @State private var showingEditor = false
+    /// The single presentation point of the panel. A new action adds a case
+    /// here; there is never more than one sheet attached to this view.
+    private enum SubscriptionSheet: Identifiable {
+        case create
+        case edit(SubscriptionEditDraft)
+        case deleteFailure(SubscriptionDeleteFailure)
 
-    private var shortList: Bool {
-        guard case .loaded = model.phase else { return false }
-        return (1...3).contains(model.subscriptions.count)
+        var id: String {
+            switch self {
+            case .create: return "create"
+            case .edit(let draft): return "edit-\(draft.name)"
+            case .deleteFailure(let failure): return "delete-failure-\(failure.name)"
+            }
+        }
     }
+
+    @State private var sheet: SubscriptionSheet?
+    @State private var pendingDelete: String?
+    @State private var confirmingDelete = false
+    @State private var deleteReceipt: String?
 
     var body: some View {
         PanelPage {
@@ -505,7 +492,14 @@ struct SubscriptionsView: View {
                 symbol: "arrow.triangle.2.circlepath",
                 retry: { model.refresh(force: true) },
                 content: {
-                    PanelList(short: shortList) {
+                    PanelList {
+                        if let deleteReceipt {
+                            Text(deleteReceipt)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("subscriptions.delete.receipt")
+                                .modifier(PanelRowInsets())
+                        }
                         ForEach(model.subscriptions) { subscription in
                             HStack(alignment: .top, spacing: LayoutMetrics.formGap) {
                                 NavigationLink(value: PanelDetailRoute.subscription(subscription.name)) {
@@ -549,6 +543,15 @@ struct SubscriptionsView: View {
                                     ProgressView()
                                         .controlSize(.small)
                                 }
+                                Button(Localization.text("subscriptions.action.edit")) {
+                                    sheet = .edit(model.editDraft(named: subscription.name))
+                                }
+                                .accessibilityIdentifier("subscription.edit")
+                                Button(Localization.text("subscriptions.action.delete")) {
+                                    pendingDelete = subscription.name
+                                    confirmingDelete = true
+                                }
+                                .accessibilityIdentifier("subscription.delete")
                                 Button(Localization.text("subscriptions.refresh")) {
                                     Task {
                                         do {
@@ -572,7 +575,7 @@ struct SubscriptionsView: View {
                     }
                 },
                 actions: {
-                    Button(Localization.text("subscriptions.action.add")) { showingEditor = true }
+                    Button(Localization.text("subscriptions.action.add")) { sheet = .create }
                 }
             )
             PanelStatus(failure: model.failure, writeFailure: model.writeFailure, lastUpdated: model.lastUpdated)
@@ -581,23 +584,123 @@ struct SubscriptionsView: View {
         .navigationTitle(Text("panel.subscriptions.title"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(Localization.text("subscriptions.action.add")) { showingEditor = true }
+                Button(Localization.text("subscriptions.action.add")) { sheet = .create }
                     .buttonStyle(.borderedProminent)
             }
         }
-        .sheet(isPresented: $showingEditor) {
-            SubscriptionEditorView(model: model)
+        .alert(
+            Text(Localization.text("subscriptions.delete.confirm_title")),
+            isPresented: $confirmingDelete,
+            presenting: pendingDelete
+        ) { name in
+            Button(Localization.text("subscriptions.action.delete"), role: .destructive) {
+                confirmingDelete = false
+                performDelete(name)
+            }
+            .accessibilityIdentifier("subscription.delete.confirm")
+            Button(Localization.text("subscriptions.action.cancel"), role: .cancel) {
+                pendingDelete = nil
+            }
+            .accessibilityIdentifier("subscription.delete.cancel")
+        } message: { name in
+            Text(Localization.format("subscriptions.delete.confirm_message", name))
         }
+        .sheet(item: $sheet) { item in
+            switch item {
+            case .create:
+                SubscriptionEditorView(model: model)
+            case .edit(let draft):
+                SubscriptionEditorView(model: model, draft: draft)
+            case .deleteFailure(let failure):
+                SubscriptionDeleteFailureView(failure: failure)
+            }
+        }
+    }
+
+    private func performDelete(_ name: String) {
+        pendingDelete = nil
+        deleteReceipt = nil
+        Task {
+            do {
+                let view = try await model.remove(name: name)
+                let text = Localization.format("subscriptions.delete.success", view.subscription, String(view.nodes))
+                await MainActor.run { deleteReceipt = text }
+            } catch {
+                let apiError = error as? APIError ?? .unreachable(error.localizedDescription)
+                await MainActor.run {
+                    sheet = .deleteFailure(SubscriptionDeleteFailure(name: name, error: apiError))
+                }
+            }
+        }
+    }
+}
+
+/// A refused removal and the places that caused it. `errorText` is the same
+/// runtime family every panel uses; the reference list is shown only when the
+/// core actually sent one, so no error-code table is duplicated here.
+private struct SubscriptionDeleteFailureView: View {
+    @Environment(\.dismiss) private var dismiss
+    let failure: SubscriptionDeleteFailure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: LayoutMetrics.headerGap) {
+            Text(Localization.text("subscriptions.delete.failure_title"))
+                .font(.title2.weight(.semibold))
+            Text(Localization.errorText(failure.error.code))
+                .font(.callout)
+                .accessibilityIdentifier("subscription.delete.error")
+            if !failure.error.references.isEmpty {
+                Text(Localization.text("subscriptions.delete.references_header"))
+                    .font(.headline)
+                List {
+                    ForEach(failure.error.references.indices, id: \.self) { index in
+                        let reference = failure.error.references[index]
+                        VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
+                            Text(Localization.text("subscriptions.delete.kind.\(reference.kind)"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(reference.name)
+                            Text(reference.target)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("subscription.delete.reference.\(index)")
+                    }
+                }
+                .accessibilityIdentifier("subscription.delete.references")
+                // The core puts the total number of references in its message,
+                // while the list above is capped. Show that diagnostic line here
+                // rather than inventing a count the wire never sent.
+                if let detail = Formatting.redactedDetail(failure.error.detail) {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("subscription.delete.detail")
+                }
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button(Localization.text("common.close")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("subscription.delete.dismiss")
+            }
+        }
+        .padding(LayoutMetrics.sheetInset)
+        .frame(
+            minWidth: LayoutMetrics.Sheet.minWidth,
+            idealWidth: LayoutMetrics.Sheet.defaultWidth,
+            maxWidth: LayoutMetrics.Sheet.maxWidth,
+            minHeight: LayoutMetrics.Sheet.minHeight,
+            maxHeight: LayoutMetrics.Sheet.maxHeight
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("subscription.delete.failure_root")
     }
 }
 
 struct RulesView: View {
     @ObservedObject var model: RulesModel
-
-    private var shortList: Bool {
-        guard case .loaded = visiblePhase else { return false }
-        return (1...3).contains(model.rules.count)
-    }
 
     private var shownCountText: String {
         Localization.format(
@@ -636,7 +739,8 @@ struct RulesView: View {
                         .accessibilityIdentifier("rules.shown_count")
                 }
             }
-            .padding(.bottom, LayoutMetrics.headerGap)
+            .padding(.bottom, LayoutMetrics.PanelList.headerGap)
+            .accessibilityIdentifier("rules.summary")
             PanelStateView(
                 phase: visiblePhase,
                 titleKey: "rules.empty.title",
@@ -644,7 +748,7 @@ struct RulesView: View {
                 symbol: "list.bullet",
                 retry: { retryFirstPage() },
                 content: {
-                    PanelList(short: shortList) {
+                    PanelList {
                         ForEach(model.rules) { rule in
                             VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
                                 HStack(spacing: LayoutMetrics.formGap) {
@@ -670,16 +774,6 @@ struct RulesView: View {
                                     Text(Localization.format("rules.source", source, String(rule.line ?? 0)))
                                         .font(.caption)
                                         .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .background {
-                                if shortList {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color(nsColor: .controlBackgroundColor))
-                                        .overlay {
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                                        }
                                 }
                             }
                             .modifier(PanelRowInsets())
@@ -721,13 +815,13 @@ struct RulesView: View {
                 .disabled(pagination.isLoadingFirst || pagination.isLoadingMore)
                 .accessibilityIdentifier("rules.retry")
             }
-            .padding(.vertical, LayoutMetrics.rowInsetY)
+            .padding(.vertical, LayoutMetrics.PanelList.rowInsetY)
         } else if pagination.showsLimitedRange {
             Text(Localization.text("rules.paging_unavailable"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("rules.paging_unavailable")
-                .padding(.vertical, LayoutMetrics.rowInsetY)
+                .padding(.vertical, LayoutMetrics.PanelList.rowInsetY)
         } else if pagination.hasMore {
             Button {
                 Task { try? await model.loadMoreRules() }
@@ -740,7 +834,7 @@ struct RulesView: View {
             }
             .disabled(pagination.isLoadingMore)
             .accessibilityIdentifier("rules.next_page")
-            .padding(.vertical, LayoutMetrics.rowInsetY)
+            .padding(.vertical, LayoutMetrics.PanelList.rowInsetY)
         }
     }
 
@@ -760,11 +854,6 @@ struct ConnectionsView: View {
     @ObservedObject var model: ConnectionsModel
     @Binding var path: NavigationPath
 
-    private var shortList: Bool {
-        guard case .loaded = model.phase else { return false }
-        return (1...3).contains(model.connections.count)
-    }
-
     var body: some View {
         PanelPage {
             PanelStateView(
@@ -774,7 +863,7 @@ struct ConnectionsView: View {
                 symbol: "network",
                 retry: { model.refresh(force: true) },
                 content: {
-                    PanelList(short: shortList) {
+                    PanelList {
                         ForEach(model.connections) { connection in
                             NavigationLink(value: PanelDetailRoute.connection(connection.id)) {
                                 VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
@@ -818,11 +907,6 @@ struct ConnectionsView: View {
 struct LogsView: View {
     @ObservedObject var model: LogsModel
 
-    private var shortList: Bool {
-        guard case .loaded = model.phase else { return false }
-        return (1...3).contains(model.events.count)
-    }
-
     var body: some View {
         PanelPage {
             PanelStateView(
@@ -832,7 +916,7 @@ struct LogsView: View {
                 symbol: "text.alignleft",
                 retry: { model.refresh(force: true) },
                 content: {
-                    PanelList(short: shortList) {
+                    PanelList {
                         ForEach(model.events) { event in
                             HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.formGap) {
                                 Image(systemName: event.ok ? "checkmark.circle" : "exclamationmark.triangle")

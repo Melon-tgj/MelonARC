@@ -6,37 +6,40 @@ struct RootView: View {
     @Environment(\.sidebarRowSize) private var rowSize
     @State private var selection: String? = PanelRegistry.overview.id
     @State private var path = NavigationPath()
+    @FocusState private var focusedPanel: String?
 
     private let panels = PanelRegistry.navigation()
 
     var body: some View {
         NavigationSplitView {
-            GeometryReader { geometry in
-                ScrollView {
-                    ScrollViewReader { proxy in
-                        VStack(spacing: sidebarLayout(in: geometry).gap) {
-                            ForEach(panels) { panel in
-                                SidebarPanelButton(
-                                    identifier: "panel.\(panel.id)",
-                                    titleKey: panel.titleKey,
-                                    symbol: panel.symbol,
-                                    rowHeight: sidebarLayout(in: geometry).row,
-                                    selected: panel.id == selection
-                                ) {
-                                    selection = panel.id
-                                }
-                                .id(panel.id)
+            ScrollView {
+                ScrollViewReader { proxy in
+                    VStack(spacing: LayoutMetrics.Sidebar.limits(for: rowSize).gap) {
+                        ForEach(panels) { panel in
+                            SidebarPanelButton(
+                                panelID: panel.id,
+                                titleKey: panel.titleKey,
+                                symbol: panel.symbol,
+                                rowHeight: LayoutMetrics.Sidebar.limits(for: rowSize).row,
+                                selected: panel.id == selection,
+                                focused: panel.id == focusedPanel,
+                                focus: $focusedPanel
+                            ) {
+                                selection = panel.id
                             }
-                        }
-                        .padding(LayoutMetrics.Sidebar.inset)
-                        .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .center)
-                        .onChange(of: selection) { newValue in
-                            if let newValue { proxy.scrollTo(newValue) }
+                            .id(panel.id)
                         }
                     }
+                    .padding(LayoutMetrics.Sidebar.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onChange(of: selection) { newValue in
+                        guard let newValue else { return }
+                        focusedPanel = newValue
+                        proxy.scrollTo(newValue)
+                    }
                 }
-                .scrollContentBackground(.hidden)
             }
+            .scrollContentBackground(.hidden)
             .navigationSplitViewColumnWidth(
                 min: LayoutMetrics.Sidebar.minWidth,
                 ideal: LayoutMetrics.Sidebar.idealWidth,
@@ -44,6 +47,14 @@ struct RootView: View {
             )
             .onMoveCommand { direction in
                 moveSelection(direction)
+            }
+            .onChange(of: focusedPanel) { newValue in
+                if let newValue, panels.contains(where: { $0.id == newValue }) {
+                    selection = newValue
+                }
+            }
+            .onAppear {
+                focusedPanel = selection
             }
         } detail: {
             NavigationStack(path: $path) {
@@ -98,27 +109,6 @@ struct RootView: View {
                 PanelPlaceholderView(panel: PanelRegistry.overview)
             }
         }
-    }
-
-    private func sidebarLayout(in geometry: GeometryProxy) -> (row: CGFloat, gap: CGFloat) {
-        let count = panels.count
-        guard count > 0 else { return (0, 0) }
-        let lastGap = count - 1
-        let height = geometry.size.height - geometry.safeAreaInsets.top - geometry.safeAreaInsets.bottom
-        let limits = LayoutMetrics.Sidebar.limits(for: rowSize)
-        let candidate = (height - 2 * LayoutMetrics.Sidebar.inset - LayoutMetrics.Sidebar.minimumGap * CGFloat(lastGap))
-            / CGFloat(count)
-        let row = min(max(candidate, limits.minimum), limits.maximum)
-        let gap = lastGap > 0
-            ? min(
-                max(
-                    (height - 2 * LayoutMetrics.Sidebar.inset - CGFloat(count) * row) / CGFloat(lastGap),
-                    LayoutMetrics.Sidebar.minimumGap
-                ),
-                LayoutMetrics.Sidebar.maximumGap
-            )
-            : 0
-        return (row, gap)
     }
 
     private func moveSelection(_ direction: MoveCommandDirection) {

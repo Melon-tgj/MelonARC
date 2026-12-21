@@ -92,7 +92,7 @@ final class AppEnvironment: ObservableObject {
         apiClient = client
         overview = OverviewModel(client: client)
         policies = PoliciesModel(client: client)
-        subscriptions = SubscriptionsModel(client: client)
+        subscriptions = SubscriptionsModel(client: client, configurationURL: loaded.configurationPath)
         rules = RulesModel(client: client)
         connections = ConnectionsModel(client: client)
         logs = LogsModel(client: client)

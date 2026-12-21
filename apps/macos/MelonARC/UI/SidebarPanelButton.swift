@@ -1,11 +1,16 @@
 import SwiftUI
 
+/// One navigation row. `panelID` is the selection value and the focus value:
+/// the same stable key drives the accessibility identifier, the selected
+/// state and the focus ring, so adding a panel needs no per-panel styling.
 struct SidebarPanelButton: View {
-    let identifier: String
+    let panelID: String
     let titleKey: String
     let symbol: String
     let rowHeight: CGFloat
     let selected: Bool
+    let focused: Bool
+    let focus: FocusState<String?>.Binding
     let action: () -> Void
 
     @Environment(\.sidebarRowSize) private var rowSize
@@ -51,108 +56,58 @@ struct SidebarPanelButton: View {
             .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SidebarPanelButtonStyle(selected: selected, hovering: hovering))
+        .buttonStyle(SidebarPanelButtonStyle(selected: selected, focused: focused, hovering: hovering))
         .onHover { hovering = $0 }
         .foregroundStyle(Color.primary)
-        .accessibilityIdentifier(identifier)
+        .focused(focus, equals: panelID)
+        .accessibilityIdentifier("panel.\(panelID)")
         .accessibilityLabel(Localization.text(titleKey))
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 }
 
+/// Selection is one accent-tinted background plus one checkmark; keyboard
+/// focus is a separate ring. Unselected rows have no persistent fill or
+/// border, so hover and press are the only transient states they show.
 struct SidebarPanelButtonStyle: ButtonStyle {
     let selected: Bool
+    let focused: Bool
     let hovering: Bool
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let shape = RoundedRectangle(cornerRadius: LayoutMetrics.Sidebar.cornerRadius, style: .continuous)
+        return configuration.label
             .background {
-                backgroundLayers(pressed: configuration.isPressed)
+                shape.fill(fill(pressed: configuration.isPressed))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: LayoutMetrics.Sidebar.cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        borderColor(pressed: configuration.isPressed),
-                        lineWidth: borderWidth(pressed: configuration.isPressed)
-                    )
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .leading) {
-                if selected {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Color.accentColor)
-                        .frame(
-                            width: LayoutMetrics.Sidebar.markerWidth,
-                            height: LayoutMetrics.Sidebar.markerHeight
+                if focused {
+                    shape
+                        .stroke(
+                            contrast == .increased ? Color.primary : Color.accentColor,
+                            lineWidth: contrast == .increased
+                                ? LayoutMetrics.Sidebar.focusRingWidth + 1
+                                : LayoutMetrics.Sidebar.focusRingWidth
                         )
-                        .padding(.leading, LayoutMetrics.Sidebar.markerInset)
+                        .padding(-LayoutMetrics.Sidebar.focusRingOutset)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .overlay {
-                if isFocused {
-                    RoundedRectangle(cornerRadius: LayoutMetrics.Sidebar.cornerRadius + 2, style: .continuous)
-                        .stroke(Color.accentColor, lineWidth: 2)
-                        .padding(-2)
-                        .allowsHitTesting(false)
-                }
-            }
     }
 
-    @ViewBuilder
-    private func backgroundLayers(pressed: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: LayoutMetrics.Sidebar.cornerRadius, style: .continuous)
-        if usesOpaqueBase {
-            shape.fill(Color(nsColor: .controlBackgroundColor))
-        }
-        shape.fill(baseFill(pressed: pressed))
-        if let extra = selectedOverlay(pressed: pressed) {
-            shape.fill(extra)
-        }
-    }
-
-    private var usesOpaqueBase: Bool {
-        if #available(macOS 26.0, *) {
-            return reduceTransparency
-        }
-        return true
-    }
-
-    private func baseFill(pressed: Bool) -> Color {
+    private func fill(pressed: Bool) -> Color {
         if selected {
-            return Color.accentColor.opacity(usesOpaqueBase ? 0.16 : 0.14)
+            let strength: CGFloat = reduceTransparency ? 0.24 : 0.16
+            if pressed { return Color.accentColor.opacity(strength + 0.08) }
+            if hovering { return Color.accentColor.opacity(strength + 0.04) }
+            return Color.accentColor.opacity(strength)
         }
-        if pressed {
-            return Color.primary.opacity(usesOpaqueBase ? 0.18 : 0.16)
-        }
-        if hovering {
-            return Color.primary.opacity(usesOpaqueBase ? 0.10 : 0.09)
-        }
-        return Color.primary.opacity(usesOpaqueBase ? 0.06 : 0.04)
-    }
-
-    private func selectedOverlay(pressed: Bool) -> Color? {
-        guard selected else { return nil }
-        if pressed { return Color.primary.opacity(0.10) }
-        if hovering { return Color.primary.opacity(0.05) }
-        return nil
-    }
-
-    private func borderColor(pressed: Bool) -> Color {
-        if contrast == .increased { return Color.primary }
-        if selected { return Color.primary.opacity(0.80) }
-        if pressed { return Color.primary.opacity(0.85) }
-        if hovering { return Color.primary.opacity(0.72) }
-        return Color.primary.opacity(0.60)
-    }
-
-    private func borderWidth(pressed: Bool) -> CGFloat {
-        if contrast == .increased || selected { return 2 }
-        return pressed ? 1.5 : 1
+        if pressed { return Color.primary.opacity(0.12) }
+        if hovering { return Color.primary.opacity(0.06) }
+        return .clear
     }
 }

@@ -977,22 +977,6 @@
         }
       }
     },
-    "overview.proxy.unknown": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not read yet"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未读取"
-          }
-        }
-      }
-    },
     "overview.section.routing": {
       "localizations": {
         "en": {
@@ -1649,6 +1633,198 @@
         }
       }
     },
+    "subscriptions.action.edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
+          }
+        }
+      }
+    },
+    "subscriptions.editor.edit_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Subscription"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑订阅"
+          }
+        }
+      }
+    },
+    "subscriptions.action.save_changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        }
+      }
+    },
+    "subscriptions.update_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subscription could not be updated: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新订阅失败：%@"
+          }
+        }
+      }
+    },
+    "subscriptions.action.delete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.confirm_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Subscription"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除订阅"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.confirm_message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes %@ and the node group it contributed. Rules and groups pointing at it must be changed first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将移除 %@ 及其导入的节点组；指向它的规则与策略组需先修改。"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.failure_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not remove the subscription"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法移除订阅"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.references_header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit these places first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先修改这些位置"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.kind.group": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略组"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.kind.rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则"
+          }
+        }
+      }
+    },
+    "subscriptions.delete.success": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed %@ and the %@ nodes its group held."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除 %@，其节点组原有的 %@ 个节点同时消失。"
+          }
+        }
+      }
+    },
     "subscriptions.empty.title": {
       "localizations": {
         "en": {
@@ -1741,22 +1917,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "订阅地址"
-          }
-        }
-      }
-    },
-    "subscriptions.form.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Subscription"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "订阅"
           }
         }
       }
@@ -2177,38 +2337,6 @@
         }
       }
     },
-    "overview.section.core": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Core"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "核心"
-          }
-        }
-      }
-    },
-    "overview.section.system_proxy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System Proxy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统代理"
-          }
-        }
-      }
-    },
     "overview.section.problem": {
       "localizations": {
         "en": {
@@ -2285,38 +2413,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "策略组"
-          }
-        }
-      }
-    },
-    "overview.field.config": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configuration"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配置文件"
-          }
-        }
-      }
-    },
-    "overview.field.system_proxy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "State"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "状态"
           }
         }
       }
@@ -2401,22 +2497,6 @@
         }
       }
     },
-    "overview.error": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not read the core: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法读取核心状态：%@"
-          }
-        }
-      }
-    },
     "overview.core_failure": {
       "localizations": {
         "en": {
@@ -2429,38 +2509,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ — %@"
-          }
-        }
-      }
-    },
-    "overview.updated": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updated at %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新于 %@"
-          }
-        }
-      }
-    },
-    "common.on": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开"
           }
         }
       }
@@ -2593,22 +2641,6 @@
         }
       }
     },
-    "settings.section.paths": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paths"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "路径"
-          }
-        }
-      }
-    },
     "settings.field.data_dir": {
       "localizations": {
         "en": {
@@ -2737,38 +2769,6 @@
         }
       }
     },
-    "startup.first_config_written": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A first configuration was written to %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已写入首份配置到 %@"
-          }
-        }
-      }
-    },
-    "startup.first_config_failed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The first configuration could not be written: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首份配置写入失败：%@"
-          }
-        }
-      }
-    },
     "common.not_implemented": {
       "localizations": {
         "en": {
@@ -2881,22 +2881,6 @@
         }
       }
     },
-    "overview.field.system_proxy_state": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System proxy state"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统代理状态"
-          }
-        }
-      }
-    },
     "overview.field.tun": {
       "localizations": {
         "en": {
@@ -2909,22 +2893,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "TUN"
-          }
-        }
-      }
-    },
-    "overview.recovery_detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recovery detail: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复详情：%@"
           }
         }
       }
@@ -2989,22 +2957,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "选用"
-          }
-        }
-      }
-    },
-    "policies.health": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ / %@ healthy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ / %@ 健康"
           }
         }
       }
@@ -3165,22 +3117,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "策略：%@"
-          }
-        }
-      }
-    },
-    "settings.section.system_proxy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System proxy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统代理"
           }
         }
       }

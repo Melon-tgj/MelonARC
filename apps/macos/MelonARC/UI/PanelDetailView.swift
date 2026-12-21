@@ -159,6 +159,7 @@ private struct SubscriptionDetailView: View {
     @ObservedObject var model: SubscriptionsModel
 
     @State private var refreshing = false
+    @State private var editDraft: SubscriptionEditDraft?
 
     private var shownCountText: String {
         Localization.format(
@@ -215,6 +216,10 @@ private struct SubscriptionDetailView: View {
                 }
                 .disabled(refreshing || model.result(for: name)?.phase == .refreshing)
                 .accessibilityIdentifier("subscription.skipped.refresh")
+                Button(Localization.text("subscriptions.action.edit")) {
+                    editDraft = model.editDraft(named: name)
+                }
+                .accessibilityIdentifier("subscription.detail.edit")
             } header: {
                 Text(Localization.text("detail.subscription.summary"))
             }
@@ -239,6 +244,9 @@ private struct SubscriptionDetailView: View {
         }
         .listStyle(.inset)
         .navigationTitle(name)
+        .sheet(item: $editDraft) { draft in
+            SubscriptionEditorView(model: model, draft: draft)
+        }
         .task(id: name) {
             model.loadSkippedDetail(subscription: name)
         }
