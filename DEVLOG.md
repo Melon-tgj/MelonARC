@@ -8632,3 +8632,9 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **验证汇总**：S1 的 Go `build`/`vet`/`test ./...` 全过、`go test -v` 条目 1456/1435/21/0（基线 1438/1417/21/0，净增 18）；Linux Swift harness 从 S2 前的 95 项 / 94 过 / 1 败增长到 S2 后 105/104/1、S3b/S3c 后 **107/106/1**，净增 12 项纯逻辑用例且全部实跑通过，Go 侧 21 项固定跳过名单与 harness 唯一已知 Linux Foundation 差异均不变；`check-project.py` 174 对象 / 33 应用源 / 31 测试源 / 1 UI 测试源；`check-strings.py` 328 键 / 226 字面引用 / 2 语言；`gofmt -l .`、`git diff --check` 干净；命名红线零命中，`LICENSE` 与 `go.mod` 未改，GPL-3.0-only 不变。本机无 Xcode/SwiftUI/XCUITest，所有 XCUITest 用例与 Combine 模型用例（含 `PanelStateTests` 的 4 项规则分页用例）只做了静态 parse 或临时替身 typecheck，未真机执行。
 - **遗留**：① 推送后由 macOS CI 实跑 Go + macOS 单测/UI 测试，特别是新增 UI 用例与 `PanelStateTests` 用例的首次真实验证；② 键盘导航相关验收待 GPT/用户定夺，本轮未改 `ci.yml` 与键盘用例；③ `version` 是进程内单调计数，核心重启后归 0，跨进程持久身份未定义（S1 决策，当前壳每次启动新核心够用）；④ UI 夹具缺「多页规则表」构造入口，UI 层只有标识/状态级断言，数据级分页断言待夹具支持后补强；⑤ 附加页显示期间 `lastUpdated` 暂停更新（S3b 决策的副作用）。
 - **状态**：F09 全部小步完成，工作树除后续任务的简报外干净；未推送、未建标签、未发布，等用户确认后再推送并查 CI。红线（无商业产品名、GPL-3.0-only、苹果原生优先、扩展接口、只本地提交）全程保持。
+
+## CI #61 修复 — 分页 shown_count 用例查询方式（2026-12-21）
+
+- **失败定位**：推送后 CI #61 macOS job 仅 1 个失败，`testRulesPanelExposesPagingControls` 第 384 行 `shown.label` 内容断言（4.935 秒）；单元测试 141 个 0 失败。控件存在（未走 XCTSkip），但经 `descendants(matching: .any)` 命中的元素 label 不含分页文案——SwiftUI 文本的可访问性元素类型为 staticText，通用查询命中的是容器元素。
+- **修复**：`rules.shown_count` 与同类 `subscription.skipped.shown_count` 改用 `app.staticTexts[...]` 精确查询（与本文件既有 staticTexts label 断言写法一致），不加 label/value 兜底逻辑，符合代码精简原则（失效代码修对或移除，不层层 fallback）。
+- **验证**：见提交记录；UI 用例本机无 Xcode 未执行，推送后 CI 实跑确认。
