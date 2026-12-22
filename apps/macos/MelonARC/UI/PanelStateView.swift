@@ -62,6 +62,7 @@ struct PanelStateView<Content: View, Actions: View>: View {
                 actions
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("panel.state.empty")
         } else {
             VStack(spacing: 0) {
@@ -83,6 +84,7 @@ struct PanelStateView<Content: View, Actions: View>: View {
                 .padding(.top, LayoutMetrics.headerGap)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("panel.state.empty")
         }
     }
@@ -103,6 +105,7 @@ struct PanelStateView<Content: View, Actions: View>: View {
                 .padding(.top, LayoutMetrics.headerGap)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.state.failed")
     }
 }
