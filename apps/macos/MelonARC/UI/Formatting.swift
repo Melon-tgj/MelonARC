@@ -49,6 +49,99 @@ enum Formatting {
         return "…/" + parts.suffix(3).joined(separator: "/")
     }
 
+    /// The core writes every timestamp as an RFC 3339 UTC string.
+    /// `ISO8601DateFormatter` with `.withInternetDateTime` is the system parser
+    /// for exactly that shape (Apple Developer Documentation › Foundation).
+    private static let coreTimeParser: ISO8601DateFormatter = {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime]
+        return parser
+    }()
+
+    /// Turns a core timestamp into an absolute instant. The caller decides the
+    /// locale and time zone used to display it; nothing here prints UTC text.
+    static func parseCoreTime(_ raw: String) -> Date? {
+        coreTimeParser.date(from: raw)
+    }
+
+    /// The one format entry for a time a person reads. `PanelStatus`, the
+    /// overview and every core timestamp go through this overload (or the
+    /// string one below), so the system locale and time zone decide the shape
+    /// once. Copyable diagnostics keep the core's original UTC string instead.
+    static func userTime(
+        _ date: Date,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        return formatter.string(from: date)
+    }
+
+    /// The same entry for a core timestamp. Text that is not a timestamp is
+    /// returned untouched, so a diagnostic line never loses its raw value.
+    static func userTime(
+        _ raw: String,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        guard let date = parseCoreTime(raw) else { return raw }
+        return userTime(date, locale: locale, timeZone: timeZone)
+    }
+
+    /// Catalog prefix for a daemon event kind. The core spells its kinds out
+    /// (`failure`, `reload`, `subscription`, `policy`); a new one needs a
+    /// `logs.event.kind.<kind>` entry in the catalog and in `RUNTIME_FAMILIES`.
+    /// As with every other runtime family, an entry that is not there shows the
+    /// key itself, so the missing translation is visible without a branch.
+    static let eventKindFamily = "logs.event.kind"
+
+    /// Catalog prefix for a subscription skip reason. The core reports a
+    /// free-form rejection sentence; `skippedReasonType` reduces it to one
+    /// stable type, and the raw sentence stays in the copyable detail line.
+    static let skippedReasonFamily = "subscriptions.skipped.reason"
+
+    /// The only registry of importer rejection wording. First match wins, as
+    /// in the routing rules: adding a reason shape means adding one marker and
+    /// one catalog key, not a new branch in a panel.
+    private static let skippedReasonMarkers: [(marker: String, type: String)] = [
+        ("the link is empty", "empty"),
+        ("unsupported link type", "unsupported_type"),
+        ("is not a uuid", "invalid_uuid"),
+        ("outside 1-65535", "invalid_port"),
+        ("longer than", "invalid_host"),
+        ("holds a control character", "invalid_host"),
+        ("holds ", "invalid_host"),
+        ("is not host:port", "invalid_address"),
+        ("not supported", "unsupported"),
+        ("unsupported", "unsupported"),
+        ("has no ", "missing_field"),
+        ("needs ", "missing_field"),
+        ("is required", "missing_field"),
+        ("neither", "malformed"),
+        ("the link is not", "malformed"),
+        ("starts with", "malformed"),
+    ]
+
+    static func eventKindKey(_ kind: String) -> String {
+        "\(eventKindFamily).\(kind)"
+    }
+
+    static func skippedReasonKey(_ reason: String) -> String {
+        "\(skippedReasonFamily).\(skippedReasonType(reason))"
+    }
+
+    static func skippedReasonType(_ reason: String) -> String {
+        let text = reason.lowercased()
+        for marker in skippedReasonMarkers where text.contains(marker.marker) {
+            return marker.type
+        }
+        return "unknown"
+    }
+
     static func redactedDetail(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         guard let pattern = try? NSRegularExpression(pattern: #"[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+"#) else {

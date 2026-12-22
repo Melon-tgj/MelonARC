@@ -159,6 +159,7 @@ private struct SubscriptionDetailView: View {
     @ObservedObject var model: SubscriptionsModel
 
     @State private var refreshing = false
+    @State private var refreshFailure: APIError?
     @State private var editDraft: SubscriptionEditDraft?
 
     private var shownCountText: String {
@@ -185,7 +186,9 @@ private struct SubscriptionDetailView: View {
                     )
                     InfoRow(
                         titleKey: "detail.subscription.fetched",
-                        value: subscription.fetchedAt ?? Localization.text("common.none"),
+                        value: Formatting.userTime(
+                            subscription.fetchedAt ?? Localization.text("common.none")
+                        ),
                         labelWidth: 120
                     )
                     if let error = subscription.error, !error.isEmpty {
@@ -216,6 +219,9 @@ private struct SubscriptionDetailView: View {
                 }
                 .disabled(refreshing || model.result(for: name)?.phase == .refreshing)
                 .accessibilityIdentifier("subscription.skipped.refresh")
+                if let refreshFailure {
+                    PanelRowError(error: refreshFailure)
+                }
                 Button(Localization.text("subscriptions.action.edit")) {
                     editDraft = model.editDraft(named: name)
                 }
@@ -284,8 +290,14 @@ private struct SubscriptionDetailView: View {
                     Text("#\(entry.item)")
                         .foregroundStyle(.tertiary)
                         .accessibilityIdentifier("subscription.skipped.item.\(entry.item)")
-                    Text(entry.reason)
-                        .font(.caption)
+                    VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
+                        Text(Localization.text(Formatting.skippedReasonKey(entry.reason)))
+                            .font(.caption)
+                        Text(entry.reason)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
             }
 
@@ -329,9 +341,10 @@ private struct SubscriptionDetailView: View {
         refreshing = true
         do {
             try await model.refreshNow(name)
+            refreshFailure = nil
             model.loadSkippedDetail(subscription: name)
         } catch {
-            model.recordWriteFailure(error)
+            refreshFailure = error as? APIError ?? .unreachable(error.localizedDescription)
         }
         await MainActor.run { refreshing = false }
     }
@@ -392,7 +405,11 @@ private struct ConnectionDetailView: View {
                         value: Localization.format("detail.connection.duration_ms", String(Int(item.durationMs))),
                         labelWidth: 120
                     )
-                    InfoRow(titleKey: "detail.connection.time", value: item.time, labelWidth: 120)
+                    InfoRow(
+                        titleKey: "detail.connection.time",
+                        value: Formatting.userTime(item.time),
+                        labelWidth: 120
+                    )
                 }
                 .listStyle(.inset)
             } else {

@@ -113,12 +113,12 @@ struct OverviewView: View {
                     value: model.status.map { Formatting.uptime($0.uptimeSeconds) } ?? unknownValue
                 )
                 if let statusFailure = model.statusFailure {
-                    Text(Localization.format("overview.status.error", Localization.text("error.\(statusFailure.code)")))
+                    Text(Localization.format("overview.status.error", Localization.errorText(statusFailure.code)))
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
                 if let updated = model.lastStatusSuccess {
-                    Text(Localization.format("overview.updated.status", timeString(updated)))
+                    Text(Localization.format("overview.updated.status", Formatting.userTime(updated)))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -144,13 +144,13 @@ struct OverviewView: View {
                 if let configurationFailure = model.configurationFailure {
                     Text(Localization.format(
                         "overview.config.error",
-                        Localization.text("error.\(configurationFailure.code)")
+                        Localization.errorText(configurationFailure.code)
                     ))
                     .font(.caption)
                     .foregroundStyle(.red)
                 }
                 if let updated = model.lastConfigurationSuccess {
-                    Text(Localization.format("overview.updated.config", timeString(updated)))
+                    Text(Localization.format("overview.updated.config", Formatting.userTime(updated)))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -231,18 +231,18 @@ struct OverviewView: View {
         ) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
                 if let statusFailure = model.statusFailure {
-                    Text(Localization.format("overview.status.error", Localization.text("error.\(statusFailure.code)")))
+                    Text(Localization.format("overview.status.error", Localization.errorText(statusFailure.code)))
                         .foregroundStyle(.red)
                 }
                 if let configurationFailure = model.configurationFailure {
                     Text(Localization.format(
                         "overview.config.error",
-                        Localization.text("error.\(configurationFailure.code)")
+                        Localization.errorText(configurationFailure.code)
                     ))
                     .foregroundStyle(.red)
                 }
                 if let subscriptionsFailure = model.subscriptionsFailure {
-                    Text(Localization.format("overview.config.error", Localization.text("error.\(subscriptionsFailure.code)")))
+                    Text(Localization.format("overview.config.error", Localization.errorText(subscriptionsFailure.code)))
                         .foregroundStyle(.red)
                 }
                 if let failure = environment.snapshot.failure {
@@ -372,12 +372,5 @@ struct OverviewView: View {
     private func environmentFailureText(_ failure: CoreFailure) -> String {
         let reason = Localization.text(failure.localizationKey)
         return Localization.format("overview.core_failure", reason, failure.detail)
-    }
-
-    private func timeString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .medium
-        return formatter.string(from: date)
     }
 }

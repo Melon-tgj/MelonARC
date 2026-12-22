@@ -4,7 +4,7 @@ struct SubscriptionRefreshResultView: View {
     let record: SubscriptionRefreshRecord?
 
     private var reason: String {
-        Localization.text("error.\(record?.failure?.code ?? "subscription_refresh_failed")")
+        Localization.errorText(record?.failure?.code ?? "subscription_refresh_failed")
     }
 
     var body: some View {
@@ -94,41 +94,49 @@ private struct PanelPage<Content: View>: View {
 
 struct PanelStatus: View {
     let failure: APIError?
-    let writeFailure: APIError?
     let lastUpdated: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: LayoutMetrics.statusGap) {
-            if writeFailure != nil || failure != nil {
+            if let failure {
                 VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
-                    if let writeFailure {
-                        Text(Localization.format("panel.write_error", Localization.errorText(writeFailure.code)))
-                            .foregroundStyle(.orange)
-                    }
-                    if let failure {
-                        Text(Localization.format("panel.error", Localization.errorText(failure.code)))
-                            .foregroundStyle(.red)
-                        Text(failure.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
+                    Text(Localization.format("panel.error", Localization.errorText(failure.code)))
+                        .foregroundStyle(.red)
+                    Text(failure.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
             }
             if let lastUpdated {
-                Text(Localization.format("panel.updated", timeString(lastUpdated)))
+                Text(Localization.format("panel.updated", Formatting.userTime(lastUpdated)))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
         }
     }
+}
 
-    private func timeString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .medium
-        return formatter.string(from: date)
+/// The one inline presentation of a failed write. A write belongs to the row
+/// or form that started it, so panels attach this view there rather than
+/// stacking every write error at the bottom of the page.
+struct PanelRowError: View {
+    let error: APIError
+
+    var body: some View {
+        Text(Localization.format("panel.write_error", Localization.errorText(error.code)))
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .accessibilityIdentifier("panel.row_error")
     }
+}
+
+/// A failed write is shown on the row whose control started it. The pair of
+/// names is the row's identity; the error stays in the panel that owns it.
+private struct PolicyRowFailure {
+    let group: String
+    let member: String
+    let error: APIError
 }
 
 struct PoliciesView: View {
@@ -139,6 +147,7 @@ struct PoliciesView: View {
 
     @State private var defaultRoutePreview: DefaultRoutePreviewView?
     @State private var defaultRouteBusy = false
+    @State private var rowFailure: PolicyRowFailure?
 
     private var isInitialFailure: Bool {
         if case .failed = model.phase { return true }
@@ -187,7 +196,8 @@ struct PoliciesView: View {
                             Section {
                                 ForEach(group.members) { member in
                                     let state = member.probeState
-                                    HStack(spacing: LayoutMetrics.actionGap) {
+                                    VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
+                                        HStack(spacing: LayoutMetrics.actionGap) {
                                         Image(systemName: policySymbol(for: state))
                                             .foregroundStyle(policyColor(for: state))
                                             .accessibilityLabel(Text(member.accessibilityLabel))
@@ -218,12 +228,25 @@ struct PoliciesView: View {
                                                 Task {
                                                     do {
                                                         try await model.select(group: group.name, member: member.name)
+                                                        if rowFailure?.group == group.name, rowFailure?.member == member.name {
+                                                            rowFailure = nil
+                                                        }
                                                     } catch {
-                                                        model.recordWriteFailure(error)
+                                                        rowFailure = PolicyRowFailure(
+                                                            group: group.name,
+                                                            member: member.name,
+                                                            error: error as? APIError ?? .unreachable(error.localizedDescription)
+                                                        )
                                                     }
                                                 }
                                             }
                                             .accessibilityIdentifier("policies.member.use")
+                                        }
+                                        }
+                                        if let rowFailure,
+                                           rowFailure.group == group.name,
+                                           rowFailure.member == member.name {
+                                            PanelRowError(error: rowFailure.error)
                                         }
                                     }
                                     .accessibilityElement(children: .combine)
@@ -280,7 +303,7 @@ struct PoliciesView: View {
                 }
             )
             if !isInitialFailure {
-                PanelStatus(failure: model.failure, writeFailure: model.writeFailure, lastUpdated: model.lastUpdated)
+                PanelStatus(failure: model.failure, lastUpdated: model.lastUpdated)
                     .padding(.top, LayoutMetrics.statusGap)
             }
         }
@@ -449,6 +472,13 @@ private func policyGroupSummary(_ group: PolicyView) -> String {
     return parts.joined(separator: " · ")
 }
 
+/// A failed write is shown on the row whose control started it. The name is
+/// the row's identity; the error stays in the panel that owns it.
+private struct SubscriptionRowFailure {
+    let name: String
+    let error: APIError
+}
+
 /// A refused removal, kept as a value so the sheet can render the core's
 /// structured references without the panel owning them.
 private struct SubscriptionDeleteFailure: Identifiable {
@@ -482,6 +512,7 @@ struct SubscriptionsView: View {
     @State private var pendingDelete: String?
     @State private var confirmingDelete = false
     @State private var deleteReceipt: String?
+    @State private var rowFailure: SubscriptionRowFailure?
 
     var body: some View {
         PanelPage {
@@ -526,6 +557,9 @@ struct SubscriptionsView: View {
                                                 .foregroundStyle(.orange)
                                         }
                                         SubscriptionRefreshResultView(record: model.result(for: subscription.name))
+                                        if let rowFailure, rowFailure.name == subscription.name {
+                                            PanelRowError(error: rowFailure.error)
+                                        }
                                         if let record = model.result(for: subscription.name),
                                            record.phase == .failed || record.phase == .unknown {
                                             Text(Localization.format(
@@ -556,8 +590,12 @@ struct SubscriptionsView: View {
                                     Task {
                                         do {
                                             try await model.refreshNow(subscription.name)
+                                            if rowFailure?.name == subscription.name { rowFailure = nil }
                                         } catch {
-                                            model.recordWriteFailure(error)
+                                            rowFailure = SubscriptionRowFailure(
+                                                name: subscription.name,
+                                                error: error as? APIError ?? .unreachable(error.localizedDescription)
+                                            )
                                         }
                                     }
                                 }
@@ -576,16 +614,21 @@ struct SubscriptionsView: View {
                 },
                 actions: {
                     Button(Localization.text("subscriptions.action.add")) { sheet = .create }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("subscriptions.action.add")
                 }
             )
-            PanelStatus(failure: model.failure, writeFailure: model.writeFailure, lastUpdated: model.lastUpdated)
+            PanelStatus(failure: model.failure, lastUpdated: model.lastUpdated)
                 .padding(.top, LayoutMetrics.statusGap)
         }
         .navigationTitle(Text("panel.subscriptions.title"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(Localization.text("subscriptions.action.add")) { sheet = .create }
-                    .buttonStyle(.borderedProminent)
+                if model.phase == .loaded {
+                    Button(Localization.text("subscriptions.action.add")) { sheet = .create }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("subscriptions.toolbar.add")
+                }
             }
         }
         .alert(
@@ -783,7 +826,7 @@ struct RulesView: View {
                 },
                 actions: { EmptyView() }
             )
-            PanelStatus(failure: model.failure, writeFailure: nil, lastUpdated: model.lastUpdated)
+            PanelStatus(failure: model.failure, lastUpdated: model.lastUpdated)
                 .padding(.top, LayoutMetrics.statusGap)
         }
         .navigationTitle(Text("panel.rules.title"))
@@ -897,7 +940,7 @@ struct ConnectionsView: View {
                 },
                 actions: { EmptyView() }
             )
-            PanelStatus(failure: model.failure, writeFailure: nil, lastUpdated: model.lastUpdated)
+            PanelStatus(failure: model.failure, lastUpdated: model.lastUpdated)
                 .padding(.top, LayoutMetrics.statusGap)
         }
         .navigationTitle(Text("panel.connections.title"))
@@ -923,7 +966,7 @@ struct LogsView: View {
                                     .foregroundStyle(event.ok ? .green : .orange)
                                     .frame(width: 20)
                                 VStack(alignment: .leading, spacing: LayoutMetrics.detailGap) {
-                                    Text(event.kind)
+                                    Text(Localization.text(Formatting.eventKindKey(event.kind)))
                                         .font(.callout.weight(.semibold))
                                     if let detail = event.detail, !detail.isEmpty {
                                         Text(detail)
@@ -933,7 +976,7 @@ struct LogsView: View {
                                     }
                                 }
                                 Spacer()
-                                Text(event.time)
+                                Text(Formatting.userTime(event.time))
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                                     .monospacedDigit()
@@ -944,7 +987,7 @@ struct LogsView: View {
                 },
                 actions: { EmptyView() }
             )
-            PanelStatus(failure: model.failure, writeFailure: nil, lastUpdated: model.lastUpdated)
+            PanelStatus(failure: model.failure, lastUpdated: model.lastUpdated)
                 .padding(.top, LayoutMetrics.statusGap)
         }
         .navigationTitle(Text("panel.logs.title"))

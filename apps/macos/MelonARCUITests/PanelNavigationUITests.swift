@@ -614,4 +614,25 @@ final class PanelNavigationUITests: XCTestCase {
         XCTAssertTrue(element("subscription.delete", in: app).exists, "the row should remain after cancelling")
         XCTAssertFalse(element("subscriptions.delete.receipt", in: app).exists)
     }
+
+    /// An empty list is a normal state: one primary action in the native
+    /// unavailable view, no duplicate toolbar entry and no retry. The shared
+    /// fixture may already have rows, in which case there is nothing to assert.
+    func testEmptySubscriptionsOfferOneActionWithoutRetry() throws {
+        let app = XCUIApplication()
+        app.launch()
+        try open("subscriptions", in: app)
+
+        let empty = element("panel.state.empty", in: app)
+        guard empty.waitForExistence(timeout: 10) else {
+            throw XCTSkip("the subscription list is not empty in this fixture")
+        }
+        let add = element("subscriptions.action.add", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the empty state has no primary action")
+        XCTAssertTrue(add.isHittable)
+        XCTAssertFalse(element("subscriptions.toolbar.add", in: app).exists,
+                       "the toolbar must not repeat the empty-state action")
+        XCTAssertFalse(element("panel.state.retry", in: app).exists,
+                       "a normal empty list must not offer a retry")
+    }
 }

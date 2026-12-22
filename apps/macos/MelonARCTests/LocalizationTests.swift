@@ -96,6 +96,135 @@ final class LocalizationTests: XCTestCase {
     // 'Localization' in scope"), so the guarantee this target can check is
     // that the fallback key exists with a real human-readable value in both
     // languages and that the unknown code itself has no entry.
+    // The two format entries and the two key families live in Formatting.swift,
+    // which the unit-test target compiles. Locale and time zone are always
+    // injected so these assertions do not depend on the machine running them.
+    private let utc = TimeZone(secondsFromGMT: 0)!
+    private let shanghai = TimeZone(secondsFromGMT: 8 * 3600)!
+    private let posix = Locale(identifier: "en_US_POSIX")
+    private let stamp = "2026-11-14T08:22:36Z"
+
+    // ICU uses a narrow no-break space before AM/PM on some platforms and a
+    // plain space on others; the shape being asserted is the clock, not the gap.
+    private func asciiTime(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\u{202F}", with: " ")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    func testCoreTimestampParsesAsAnAbsoluteUTCInstant() throws {
+        let date = try XCTUnwrap(Formatting.parseCoreTime(stamp))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        let expected = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2026, month: 11, day: 14, hour: 8, minute: 22, second: 36
+        )))
+        XCTAssertEqual(date, expected)
+    }
+
+    func testCoreTimestampRejectsTextThatIsNotATimestamp() {
+        XCTAssertNil(Formatting.parseCoreTime(""))
+        XCTAssertNil(Formatting.parseCoreTime("08:22:36Z"))
+        XCTAssertNil(Formatting.parseCoreTime("not a time"))
+    }
+
+    func testUserTimeUsesTheGivenLocaleAndTimeZone() {
+        XCTAssertEqual(asciiTime(Formatting.userTime(stamp, locale: posix, timeZone: utc)), "8:22:36 AM")
+        XCTAssertEqual(asciiTime(Formatting.userTime(stamp, locale: posix, timeZone: shanghai)), "4:22:36 PM")
+        XCTAssertEqual(
+            Formatting.userTime(stamp, locale: Locale(identifier: "zh_CN"), timeZone: shanghai),
+            "16:22:36"
+        )
+    }
+
+    func testUserTimeOfATimestampMatchesTheDateEntry() throws {
+        let date = try XCTUnwrap(Formatting.parseCoreTime(stamp))
+        XCTAssertEqual(
+            Formatting.userTime(date, locale: posix, timeZone: shanghai),
+            Formatting.userTime(stamp, locale: posix, timeZone: shanghai)
+        )
+    }
+
+    func testUserTimeKeepsNonTimestampTextUntouched() {
+        XCTAssertEqual(Formatting.userTime("08:22:36Z", locale: posix, timeZone: shanghai), "08:22:36Z")
+    }
+
+    func testEventKindKeysUseTheRegisteredFamily() {
+        for kind in ["failure", "reload", "subscription", "policy"] {
+            XCTAssertEqual(Formatting.eventKindKey(kind), "logs.event.kind.\(kind)")
+        }
+    }
+
+    func testSkippedReasonTypesFollowTheFirstMatchingMarker() {
+        let cases = [
+            ("share link: the link is empty", "empty"),
+            ("vless link: unsupported link type", "unsupported_type"),
+            ("vless link: the account identifier is not a uuid", "invalid_uuid"),
+            ("vmess link: port \"0\" is outside 1-65535", "invalid_port"),
+            ("ss link: the host is longer than 253 bytes", "invalid_host"),
+            ("the address \"nope\" is not host:port", "invalid_address"),
+            ("ss link: unsupported cipher \"aes-999\"", "unsupported"),
+            ("tuic link: the link has no password", "missing_field"),
+            ("trojan link: obfs-password is required", "missing_field"),
+            ("ss link: the link is neither base64 nor method:password@host:port", "malformed"),
+            ("a reason the importer has not spelled this way", "unknown"),
+        ]
+        for (reason, type) in cases {
+            XCTAssertEqual(Formatting.skippedReasonType(reason), type, reason)
+            XCTAssertEqual(
+                Formatting.skippedReasonKey(reason),
+                "subscriptions.skipped.reason.\(type)",
+                reason
+            )
+        }
+    }
+
+    func testRuntimeKeyFamiliesHaveBothLanguages() throws {
+        let root = try catalog()
+        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        let kinds = ["failure", "reload", "subscription", "policy"]
+        let reasons = [
+            "empty", "unsupported_type", "invalid_uuid", "invalid_port", "invalid_host",
+            "invalid_address", "unsupported", "missing_field", "malformed", "unknown",
+        ]
+        let keys = kinds.map { "logs.event.kind.\($0)" }
+            + reasons.map { "subscriptions.skipped.reason.\($0)" }
+        for key in keys {
+            XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)
+            XCTAssertFalse(try value(key, language: "zh-Hans", in: strings).isEmpty, key)
+        }
+    }
+
+    func testEmptyStateCopyExplainsWhenRecordsAppear() throws {
+        let root = try catalog()
+        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        XCTAssertNil(strings["panel.state.retry_hint"], "the stale empty-state retry hint must be gone")
+        for key in ["connections.empty.description", "logs.empty.description"] {
+            XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)
+            XCTAssertFalse(try value(key, language: "zh-Hans", in: strings).isEmpty, key)
+        }
+        for language in ["en", "zh-Hans"] {
+            XCTAssertTrue(try value("panel.write_error", language: language, in: strings).contains("%@"))
+        }
+    }
+
+    func testSettingsVersionAndRateLimitCopyStayTranslated() throws {
+        let root = try catalog()
+        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        for key in [
+            "settings.about.version", "settings.about.build", "settings.footer",
+            "updates.state.rate_limited", "updates.state.rate_limited_until",
+            "updates.note.manual_install", "updates.action.check",
+        ] {
+            XCTAssertFalse(try value(key, language: "en", in: strings).isEmpty, key)
+            XCTAssertFalse(try value(key, language: "zh-Hans", in: strings).isEmpty, key)
+        }
+        for language in ["en", "zh-Hans"] {
+            XCTAssertTrue(try value("updates.state.rate_limited_until", language: language, in: strings).contains("%@"))
+            XCTAssertTrue(try value("settings.footer", language: language, in: strings).contains("-data-dir"))
+        }
+    }
+
     func testErrorTextFallsBackForUnknownCode() throws {
         let root = try catalog()
         let strings = try XCTUnwrap(root["strings"] as? [String: Any])

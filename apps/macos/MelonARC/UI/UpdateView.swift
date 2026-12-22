@@ -11,27 +11,38 @@ struct UpdateView: View {
                     value: model.statusText,
                     labelWidth: 120
                 )
-                Text("updates.note.manual_install")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("updates.status")
+                if model.showsInstallNote {
+                    Text("updates.note.manual_install")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("updates.note.manual_install")
+                }
                 HStack(spacing: 8) {
-                    Button(Localization.text(model.isBusy ? "updates.action.cancel" : "updates.action.check")) {
-                        if model.isBusy {
-                            model.cancel()
-                        } else {
-                            model.check()
+                    // While a known rate-limit deadline is active the action is
+                    // suppressed instead of offering a click that cannot succeed.
+                    if model.isBusy || model.canCheck {
+                        Button(Localization.text(model.isBusy ? "updates.action.cancel" : "updates.action.check")) {
+                            if model.isBusy {
+                                model.cancel()
+                            } else {
+                                model.check()
+                            }
                         }
+                        .accessibilityIdentifier("updates.action.check")
                     }
                     if model.canDownload {
                         Button(Localization.text("updates.action.download")) {
                             model.download()
                         }
+                        .accessibilityIdentifier("updates.action.download")
                     }
                     if model.canSave {
                         Button(Localization.text("updates.action.save")) {
                             Task { await model.saveDownload() }
                         }
+                        .accessibilityIdentifier("updates.action.save")
                     }
                 }
             }
@@ -44,6 +55,7 @@ struct UpdateView: View {
                 Image(systemName: "arrow.triangle.2.circlepath")
             }
         }
+        .accessibilityIdentifier("updates.root")
     }
 }
 

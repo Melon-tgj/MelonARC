@@ -422,13 +422,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connection history appears after an inbound session ends."
+            "value": "A record appears each time an inbound session ends."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "入站连接结束后会出现在这里。"
+            "value": "每次入站会话结束后才会产生一条记录。"
           }
         }
       }
@@ -822,13 +822,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events from the core appear here."
+            "value": "Events appear when the core reloads, fails or refreshes a subscription."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "核心事件会显示在这里。"
+            "value": "核心重载配置、发生失败或刷新订阅时才会产生事件记录。"
           }
         }
       }
@@ -1137,22 +1137,6 @@
         }
       }
     },
-    "panel.state.retry_hint": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The last read failed. The previous result is still available."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上次读取失败，此前的结果仍然保留。"
-          }
-        }
-      }
-    },
     "panel.write_error": {
       "localizations": {
         "en": {
@@ -1409,6 +1393,22 @@
         }
       }
     },
+    "settings.about.build": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App build"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用构建"
+          }
+        }
+      }
+    },
     "settings.about.channel": {
       "localizations": {
         "en": {
@@ -1437,6 +1437,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览版 · 手动更新"
+          }
+        }
+      }
+    },
+    "settings.about.version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用版本"
           }
         }
       }
@@ -5229,6 +5245,230 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法加载此页：%@"
+          }
+        }
+      }
+    },
+    "logs.event.kind.failure": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failure"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失败事件"
+          }
+        }
+      }
+    },
+    "logs.event.kind.reload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置重载"
+          }
+        }
+      }
+    },
+    "logs.event.kind.subscription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription refresh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅刷新"
+          }
+        }
+      }
+    },
+    "logs.event.kind.policy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "策略选择"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link is empty"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接为空"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.unsupported_type": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported link type"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持的链接类型"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.invalid_uuid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account identifier is not valid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账户标识无效"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.invalid_port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The port is out of range"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口超出范围"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.invalid_host": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host is not valid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机地址无效"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.invalid_address": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The address is not valid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址无效"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.unsupported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link uses an unsupported option"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接使用了不支持的参数"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.missing_field": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link is missing a required field"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接缺少必需字段"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.malformed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link is malformed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接格式无效"
+          }
+        }
+      }
+    },
+    "subscriptions.skipped.reason.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This entry could not be imported"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该条目无法导入"
           }
         }
       }

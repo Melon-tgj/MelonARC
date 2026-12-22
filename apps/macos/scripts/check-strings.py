@@ -9,10 +9,11 @@ by the compiler:
   * the two languages disagree about the number or kind of placeholders, which
     turns `String(format:)` into garbage or a crash.
 
-The keys built at runtime (`core.state.…`, `core.failure.reason.…`, `error.…`)
-cannot be found by scanning literals, so the families are listed here and checked
-for completeness. Keep the lists in step with the enums in
-`Services/CoreSupervisor.swift` and `Services/APIClient.swift`.
+The keys built at runtime (`core.state.…`, `core.failure.reason.…`, `error.…`,
+`logs.event.kind.…`, `subscriptions.skipped.reason.…`) cannot be found by
+scanning literals, so the families are listed here and checked for completeness.
+Keep the lists in step with the enums in `Services/CoreSupervisor.swift` and
+`Services/APIClient.swift`, and with the family prefixes in `UI/Formatting.swift`.
 """
 
 from __future__ import annotations
@@ -108,6 +109,20 @@ RUNTIME_FAMILIES = [
     "error.not_selectable",
     "subscriptions.delete.kind.group",
     "subscriptions.delete.kind.rule",
+    "logs.event.kind.failure",
+    "logs.event.kind.reload",
+    "logs.event.kind.subscription",
+    "logs.event.kind.policy",
+    "subscriptions.skipped.reason.empty",
+    "subscriptions.skipped.reason.unsupported_type",
+    "subscriptions.skipped.reason.invalid_uuid",
+    "subscriptions.skipped.reason.invalid_port",
+    "subscriptions.skipped.reason.invalid_host",
+    "subscriptions.skipped.reason.invalid_address",
+    "subscriptions.skipped.reason.unsupported",
+    "subscriptions.skipped.reason.missing_field",
+    "subscriptions.skipped.reason.malformed",
+    "subscriptions.skipped.reason.unknown",
     "system_proxy.state.off",
     "system_proxy.state.configured",
     "system_proxy.state.pending_restart",

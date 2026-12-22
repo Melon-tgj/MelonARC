@@ -292,17 +292,11 @@ final class ReleaseUpdateService {
     }
 
     private func retryDate(from response: HTTPURLResponse) -> Date? {
-        if let retry = response.value(forHTTPHeaderField: "Retry-After") {
-            if let seconds = Double(retry) { return Date().addingTimeInterval(seconds) }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-            if let date = formatter.date(from: retry) { return date }
-        }
-        if let reset = response.value(forHTTPHeaderField: "X-RateLimit-Reset"),
-           let seconds = Double(reset) { return Date(timeIntervalSince1970: seconds) }
-        return nil
+        ReleaseRateLimit.deadline(
+            retryAfter: response.value(forHTTPHeaderField: "Retry-After"),
+            rateLimitReset: response.value(forHTTPHeaderField: "X-RateLimit-Reset"),
+            now: Date()
+        )
     }
 
     private func nextPageURL(from link: String) -> URL? {

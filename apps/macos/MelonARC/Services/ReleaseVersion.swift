@@ -309,6 +309,34 @@ enum ReleaseDownloadPolicy {
     }
 }
 
+/// The only rate-limit policy for update checks. The service turns the
+/// response headers into a deadline with `deadline(retryAfter:rateLimitReset:now:)`;
+/// the model and the view decide whether a check may run with `isActive`.
+/// A missing deadline is an unknown period, not a permanent block.
+enum ReleaseRateLimit {
+    static func deadline(retryAfter: String?, rateLimitReset: String?, now: Date) -> Date? {
+        if let retryAfter {
+            let trimmed = retryAfter.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let seconds = Double(trimmed) { return now.addingTimeInterval(seconds) }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            if let date = formatter.date(from: trimmed) { return date }
+        }
+        if let reset = rateLimitReset?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let seconds = Double(reset) {
+            return Date(timeIntervalSince1970: seconds)
+        }
+        return nil
+    }
+
+    static func isActive(until deadline: Date?, now: Date) -> Bool {
+        guard let deadline else { return false }
+        return now < deadline
+    }
+}
+
 enum ReleaseDigest {
     static func matches(hex: String, assetDigest: String?) -> Bool {
         guard let assetDigest, !assetDigest.isEmpty else { return true }

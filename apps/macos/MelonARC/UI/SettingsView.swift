@@ -20,16 +20,16 @@ struct SettingsView: View {
     @State private var reloadNotice: String?
     @State private var reloadFailure: String?
     @State private var reloadBusy = false
+    @State private var diagnosticsExpanded = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LayoutMetrics.headerGap) {
                 proxyGroup
+                aboutGroup
                 capabilitiesGroup
                 if let settings = environment.settings {
-                    pathsGroup(settings)
-                    diagnosticsGroup
-                    aboutGroup
+                    diagnosticsDisclosure(settings)
                     if let notice = settings.notice {
                         Text(notice)
                             .font(.caption)
@@ -43,10 +43,6 @@ struct SettingsView: View {
                         symbol: "exclamationmark.triangle"
                     )
                 }
-                Text("settings.footer")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(LayoutMetrics.pageInset)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,7 +111,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 if let failure {
-                    Text(Localization.format("settings.error", Localization.text("error.\(failure.code)")))
+                    Text(Localization.format("settings.error", Localization.errorText(failure.code)))
                         .foregroundStyle(.red)
                     Text(failure.detail)
                         .font(.caption)
@@ -157,9 +153,17 @@ struct SettingsView: View {
         }
     }
 
-    private func pathsGroup(_ settings: ShellSettings) -> some View {
-        GroupBox {
+    /// Files and local diagnostics are one native disclosure group, collapsed
+    /// until someone is diagnosing. The launch-path sentence sits inside it so
+    /// the window states it once, next to the paths it describes.
+    private func diagnosticsDisclosure(_ settings: ShellSettings) -> some View {
+        DisclosureGroup(isExpanded: $diagnosticsExpanded) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
+                Text("settings.footer")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.footer")
                 InfoRow(titleKey: "settings.field.data_dir", value: settings.dataDirectory.path, labelWidth: 120)
                 Text("settings.data_dir.note")
                     .font(.caption)
@@ -171,21 +175,9 @@ struct SettingsView: View {
                         value: settings.corePath?.path ?? Localization.text("settings.missing"),
                         labelWidth: 120)
                 InfoRow(titleKey: "settings.field.api", value: settings.apiAddress.label, labelWidth: 120)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 2)
-        } label: {
-            Label {
-                Text("settings.section.diagnostics")
-            } icon: {
-                Image(systemName: "folder")
-            }
-        }
-    }
-
-    private var diagnosticsGroup: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
+                Divider()
+                Text("settings.diagnostics.title")
+                    .font(.headline)
                 if let event = environment.bootstrapEvent {
                     InfoRow(titleKey: "settings.field.bootstrap", value: event.path, labelWidth: 120)
                     Text(event.detail)
@@ -224,7 +216,7 @@ struct SettingsView: View {
                     }
                 }
                 if let failure = environment.overview.configurationFailure {
-                    Text(Localization.format("settings.error", Localization.text("error.\(failure.code)")))
+                    Text(Localization.format("settings.error", Localization.errorText(failure.code)))
                         .foregroundStyle(.red)
                     Button(Localization.text("panel.state.retry")) {
                         environment.overview.refresh()
@@ -235,28 +227,43 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 2)
+            .padding(.top, LayoutMetrics.fieldGap)
         } label: {
             Label {
-                Text("settings.diagnostics.title")
+                Text("settings.section.diagnostics")
             } icon: {
-                Image(systemName: "wrench.and.screwdriver")
+                Image(systemName: "folder")
             }
         }
+        .padding(LayoutMetrics.cardInset)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .accessibilityIdentifier("settings.diagnostics.disclosure")
     }
 
     private var aboutGroup: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
                 InfoRow(
+                    titleKey: "settings.about.version",
+                    value: update.appVersionText,
+                    labelWidth: 120
+                )
+                .accessibilityIdentifier("settings.about.version")
+                InfoRow(
+                    titleKey: "settings.about.build",
+                    value: update.appBuildText,
+                    labelWidth: 120
+                )
+                .accessibilityIdentifier("settings.about.build")
+                InfoRow(
                     titleKey: "settings.about.channel",
                     value: Localization.text("settings.about.channel_value"),
                     labelWidth: 120
                 )
                 UpdateView(model: update)
-                Text("settings.footer")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)
@@ -351,7 +358,7 @@ struct SettingsView: View {
                     reloadBusy = false
                     reloadFailure = Localization.format(
                         "settings.reload.failed",
-                        Localization.text("error.\(error.code)")
+                        Localization.errorText(error.code)
                     )
                 }
             } catch {

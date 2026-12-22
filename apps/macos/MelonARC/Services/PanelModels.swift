@@ -37,7 +37,6 @@ class BoundedPanelModel: ObservableObject {
 
     @Published private(set) var phase: PanelLoadPhase = .idle
     @Published private(set) var failure: APIError?
-    @Published private(set) var writeFailure: APIError?
     @Published private(set) var lastUpdated: Date?
 
     private var timer: Timer?
@@ -129,19 +128,6 @@ class BoundedPanelModel: ObservableObject {
         _ = snapshot
     }
 
-    func recordWriteFailure(_ error: Error) {
-        let mapped: APIError
-        if let error = error as? APIError {
-            mapped = error
-        } else {
-            mapped = .unreachable(error.localizedDescription)
-        }
-        Task { @MainActor in self.writeFailure = mapped }
-    }
-
-    func clearWriteFailure() {
-        Task { @MainActor in self.writeFailure = nil }
-    }
 }
 
 final class PoliciesModel: BoundedPanelModel {
@@ -164,7 +150,6 @@ final class PoliciesModel: BoundedPanelModel {
 
     func select(group: String, member: String) async throws {
         guard let api else { return }
-        clearWriteFailure()
         do {
             _ = try await api.selectPolicy(group: group, member: member)
             refresh(force: true)
@@ -172,25 +157,21 @@ final class PoliciesModel: BoundedPanelModel {
             if Self.shouldRefreshAfterSelectionError(error) {
                 refresh(force: true)
             }
-            recordWriteFailure(error)
             throw error
         }
     }
 
     func previewDefaultRoute(target: String) async throws -> DefaultRoutePreviewView {
         guard let api else { throw APIError.unreachable("the API client is not available") }
-        clearWriteFailure()
         do {
             return try await api.previewDefaultRoute(DefaultRoutePreviewRequest(target: target))
         } catch {
-            recordWriteFailure(error)
             throw error
         }
     }
 
     func applyDefaultRoute(_ preview: DefaultRoutePreviewView) async throws -> DefaultRouteApplyView {
         guard let api else { throw APIError.unreachable("the API client is not available") }
-        clearWriteFailure()
         let request = DefaultRouteApplyRequest(
             version: preview.version,
             currentTarget: preview.currentTarget ?? "",
@@ -201,7 +182,6 @@ final class PoliciesModel: BoundedPanelModel {
             refresh(force: true)
             return view
         } catch {
-            recordWriteFailure(error)
             throw error
         }
     }
@@ -263,7 +243,6 @@ final class SubscriptionsModel: BoundedPanelModel {
     func create(name: String, url: String, intervalSeconds: Int64?) async throws -> SubscriptionView {
         guard let api else { throw APIError.unreachable("the API client is not available") }
         await MainActor.run { creating = true }
-        clearWriteFailure()
         defer {
             Task { @MainActor in self.creating = false }
         }
@@ -278,7 +257,6 @@ final class SubscriptionsModel: BoundedPanelModel {
             refresh(force: true)
             return view
         } catch {
-            recordWriteFailure(error)
             throw error
         }
     }
@@ -297,7 +275,6 @@ final class SubscriptionsModel: BoundedPanelModel {
     /// also recorded as a write failure, as on every other write.
     func update(name: String, url: String, intervalSeconds: Int64?) async throws -> SubscriptionView {
         guard let api else { throw APIError.unreachable("the API client is not available") }
-        clearWriteFailure()
         do {
             let view = try await api.updateSubscription(
                 name,
@@ -306,7 +283,6 @@ final class SubscriptionsModel: BoundedPanelModel {
             refresh(force: true)
             return view
         } catch {
-            recordWriteFailure(error)
             throw error
         }
     }
@@ -316,13 +292,11 @@ final class SubscriptionsModel: BoundedPanelModel {
     /// can name the references that have to be edited first.
     func remove(name: String) async throws -> SubscriptionDeleteView {
         guard let api else { throw APIError.unreachable("the API client is not available") }
-        clearWriteFailure()
         do {
             let view = try await api.deleteSubscription(name)
             refresh(force: true)
             return view
         } catch {
-            recordWriteFailure(error)
             throw error
         }
     }
@@ -361,7 +335,6 @@ final class SubscriptionsModel: BoundedPanelModel {
                     )
                 }
                 recordedBusinessFailure = true
-                recordWriteFailure(error)
                 refresh(force: true)
                 throw error
             }
@@ -390,7 +363,6 @@ final class SubscriptionsModel: BoundedPanelModel {
                     at: Date()
                 )
             }
-            recordWriteFailure(error)
             throw error
         } catch {
             let error = APIError.unreachable(error.localizedDescription)
@@ -402,7 +374,6 @@ final class SubscriptionsModel: BoundedPanelModel {
                     at: Date()
                 )
             }
-            recordWriteFailure(error)
             throw error
         }
     }

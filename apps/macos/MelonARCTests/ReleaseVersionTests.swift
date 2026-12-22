@@ -203,4 +203,46 @@ final class ReleaseVersionTests: XCTestCase {
             count: 1
         ))
     }
+
+    func testRateLimitDeadlineReadsRetryAfterSecondsAndHTTPDate() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let seconds = try XCTUnwrap(ReleaseRateLimit.deadline(
+            retryAfter: "60", rateLimitReset: nil, now: now
+        ))
+        XCTAssertEqual(seconds, now.addingTimeInterval(60))
+
+        let httpDate = try XCTUnwrap(ReleaseRateLimit.deadline(
+            retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", rateLimitReset: nil, now: now
+        ))
+        XCTAssertEqual(httpDate, Date(timeIntervalSince1970: 1_792_567_680))
+    }
+
+    func testRateLimitDeadlinePrefersRetryAfterAndFallsBackToReset() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let reset = try XCTUnwrap(ReleaseRateLimit.deadline(
+            retryAfter: nil, rateLimitReset: "1800000060", now: now
+        ))
+        XCTAssertEqual(reset, now.addingTimeInterval(60))
+
+        let invalidRetryAfter = try XCTUnwrap(ReleaseRateLimit.deadline(
+            retryAfter: "soon", rateLimitReset: "1800000060", now: now
+        ))
+        XCTAssertEqual(invalidRetryAfter, now.addingTimeInterval(60))
+
+        let preferred = try XCTUnwrap(ReleaseRateLimit.deadline(
+            retryAfter: "30", rateLimitReset: "1800000060", now: now
+        ))
+        XCTAssertEqual(preferred, now.addingTimeInterval(30))
+
+        XCTAssertNil(ReleaseRateLimit.deadline(retryAfter: nil, rateLimitReset: nil, now: now))
+    }
+
+    func testRateLimitIsActiveOnlyBeforeTheKnownDeadline() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let deadline = now.addingTimeInterval(60)
+        XCTAssertTrue(ReleaseRateLimit.isActive(until: deadline, now: now))
+        XCTAssertFalse(ReleaseRateLimit.isActive(until: deadline, now: deadline))
+        XCTAssertFalse(ReleaseRateLimit.isActive(until: deadline, now: now.addingTimeInterval(61)))
+        XCTAssertFalse(ReleaseRateLimit.isActive(until: nil, now: now))
+    }
 }

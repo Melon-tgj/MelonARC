@@ -42,15 +42,29 @@ final class UpdateModel: ObservableObject {
     @Published var alertPresented = false
 
     private let service: ReleaseUpdateService
+    private let now: () -> Date
     private var downloaded: URL?
     private var generation = 0
+    private var retryWakeup: Task<Void, Never>?
 
-    init(service: ReleaseUpdateService? = nil) {
+    init(service: ReleaseUpdateService? = nil, now: @escaping () -> Date = Date.init) {
         self.service = service ?? ReleaseUpdateService()
+        self.now = now
     }
 
     var isBusy: Bool {
         phase == .checking || phase == .downloading || phase == .verifying
+    }
+
+    /// True while the release service's known rate-limit deadline has not
+    /// passed yet. The model suppresses repeated checks and the view hides
+    /// the action.
+    var rateLimitActive: Bool {
+        phase == .rateLimited && ReleaseRateLimit.isActive(until: retryDate, now: now())
+    }
+
+    var canCheck: Bool {
+        !isBusy && !rateLimitActive
     }
 
     var canDownload: Bool {
@@ -59,6 +73,20 @@ final class UpdateModel: ObservableObject {
 
     var canSave: Bool {
         phase == .ready && downloaded != nil
+    }
+
+    /// The install note only makes sense once there is an image to download or
+    /// save; showing it in a rate-limited or empty state is misleading.
+    var showsInstallNote: Bool {
+        phase == .available || phase == .ready
+    }
+
+    var appVersionText: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? Localization.text("settings.missing")
+    }
+
+    var appBuildText: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? Localization.text("settings.missing")
     }
 
     var statusKey: String {
@@ -86,7 +114,7 @@ final class UpdateModel: ObservableObject {
     }
 
     var statusText: String {
-        if phase == .rateLimited, let retryDate {
+        if phase == .rateLimited, let retryDate, rateLimitActive {
             return Localization.format(
                 "updates.state.rate_limited_until",
                 DateFormatter.localizedString(from: retryDate, dateStyle: .none, timeStyle: .short)
@@ -111,7 +139,7 @@ final class UpdateModel: ObservableObject {
     }
 
     func check() {
-        guard !isBusy else { return }
+        guard canCheck else { return }
         let info = Bundle.main.infoDictionary
         guard let short = ReleaseVersionParser.shortVersion(info?["CFBundleShortVersionString"] as? String),
               let build = ReleaseVersionParser.build(info?["CFBundleVersion"] as? String) else {
@@ -127,6 +155,8 @@ final class UpdateModel: ObservableObject {
         let architecture = "x86_64"
         #endif
 
+        retryWakeup?.cancel()
+        retryWakeup = nil
         generation += 1
         let current = generation
         phase = .checking
@@ -224,9 +254,36 @@ final class UpdateModel: ObservableObject {
         case .rateLimited(let date):
             retryDate = date
             phase = .rateLimited
+            scheduleRetryWakeup(at: date)
         case .offline: phase = .offline
         case .timeout: phase = .timeout
         case .malformed: phase = .malformed
+        }
+    }
+
+    /// Asks the model to leave the rate-limited state when the known deadline
+    /// passes, so the action comes back without another request. An unknown
+    /// deadline has nothing to wait for and leaves the retry action available.
+    private func scheduleRetryWakeup(at date: Date?) {
+        retryWakeup?.cancel()
+        retryWakeup = nil
+        guard let date else { return }
+        let remaining = date.timeIntervalSince(now())
+        guard remaining > 0 else { return }
+        let current = generation
+        let seconds = min(remaining, 60)
+        retryWakeup = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.generation == current, self.phase == .rateLimited else { return }
+                if ReleaseRateLimit.isActive(until: date, now: self.now()) {
+                    self.scheduleRetryWakeup(at: date)
+                    return
+                }
+                self.retryDate = nil
+                self.phase = .idle
+            }
         }
     }
 
