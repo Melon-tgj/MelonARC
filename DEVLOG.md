@@ -8963,3 +8963,11 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **测试**：新增 `CoreSupervisorTests.testOnlyARunningCorePresentsLiveValues`（共享源，Linux harness 与 Xcode 单测都跑得到）。
 - **实跑**：4 个改动 Swift 文件 `swiftc -swift-version 5 -parse` 全过；`check-project.py` 174 对象、`check-strings.py` 342 键/242 引用通过；Linux harness 133 项/132 过/1 败（唯一失败仍为已知 `testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的 Linux Foundation 差异，新用例通过）。本机无 Xcode/SwiftUI，未真机验证呈现；修复后需在 Mac 重测清单 4.2–4.6（U01/U02 已在 27.2.1 通过）。只本地提交、不推送。
 - **扩展点**：`CoreState.presentsLiveValues` 是读数新鲜度的唯一登记点，新增状态或新面板读数都按它门控，不在视图里复算状态组合。
+
+## 阶段 4 阻断修复 S3 — 退出精确恢复空地址（2026-12-23）
+
+- **背景**：build 68 / macOS 27.2.1 重测 4.2–4.5 与两项旧回归（bypass 无标签解析、概览旧读数）均通过，剩余阻断 4.6：开测前三组手动代理均为关闭、空地址、零端口，退出后开关关闭但地址/端口残留回环 7890/7891，未精确恢复。根源 `applyField` 仅在原主机非空时写回地址，旧注释称工具无清地址命令、旧测试把残值固化为预期。
+- **修复**：地址无条件写回，空主机 + 端口 0 即 `networksetup -setwebproxy <服务> "" 0`（三组同理）是该工具清除代理地址的写法；地址命令会把代理打开，故其后仍写开关，最终状态为原值。不直写偏好文件、不加 fallback。清单 5.1a 由「空地址例外待用户决定」改为「空地址精确恢复」断言，G3 口径同步。
+- **测试**：旧 `TestNetworkSetupRestoreLeavesAnAddressItCannotUnwrite` 改为 `TestNetworkSetupRestoreClearsAnAddressThatWasEmpty`（两行无标签 bypass 基线下三组均写空地址/零端口再关开关，恢复后三组 off/空/0、bypass 原样）；新增 `TestNetworkSetupRestorePutsBackANonEmptyAddress`（非空原地址/端口/开关原样写回）。
+- **实跑**：`go build ./...`、`go vet ./...`、`go test ./...` 全过。本机无 Mac，`"" 0` 清除后 getter 与 `scutil --proxy` 是否与开测前逐项一致未真机验证，推送出新 build 后须重测 4.6（4.2–4.5 已通过不重测，除非新包回归）。只本地提交、不推送。
+- **扩展点**：`applyField` 是代理地址+开关写入顺序的唯一登记点；新代理组别经 `proxyKinds` 登记即自动获得空地址清除。

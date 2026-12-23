@@ -679,12 +679,14 @@ func TestNetworkSetupRestoreKeepsWhatTheUserChanged(t *testing.T) {
 	}
 }
 
-// TestNetworkSetupRestoreLeavesAnAddressItCannotUnwrite documents the one
-// deliberate asymmetry with the gsettings backend: an address that was empty
-// before the takeover is not cleared, because the tool has no command that
-// clears one. The proxy is switched off, which is the state that matters.
-func TestNetworkSetupRestoreLeavesAnAddressItCannotUnwrite(t *testing.T) {
+// TestNetworkSetupRestoreClearsAnAddressThatWasEmpty is the build 68 field
+// failure: the three proxies were off with an empty address and port 0 before
+// the takeover, and the exit restore only switched them off, leaving the
+// loopback address and port behind. The restore writes the empty address
+// back through the same setter, then the switch, for every group.
+func TestNetworkSetupRestoreClearsAnAddressThatWasEmpty(t *testing.T) {
 	fake := newFakeNetworkSetup()
+	fake.state["Wi-Fi"] = &serviceProxy{bypass: []string{"*.local", "169.254/16"}}
 	c := WithBackend(newNetworkSetup(fake.run), nil, "")
 	if err := c.Enable(context.Background(), Settings{HTTP: "127.0.0.1:7890", SOCKS5: "127.0.0.1:7891"}); err != nil {
 		t.Fatalf("Enable: %v", err)
@@ -694,15 +696,47 @@ func TestNetworkSetupRestoreLeavesAnAddressItCannotUnwrite(t *testing.T) {
 		t.Fatalf("Release: %v", err)
 	}
 
-	if !containsCall(fake.calls, "networksetup -setsecurewebproxystate Wi-Fi off") {
-		t.Errorf("the secure proxy was not switched off:\n%s", strings.Join(fake.calls, "\n"))
+	for _, want := range []string{
+		"networksetup -setwebproxy Wi-Fi  0",
+		"networksetup -setsecurewebproxy Wi-Fi  0",
+		"networksetup -setsocksfirewallproxy Wi-Fi  0",
+		"networksetup -setwebproxystate Wi-Fi off",
+		"networksetup -setsecurewebproxystate Wi-Fi off",
+		"networksetup -setsocksfirewallproxystate Wi-Fi off",
+	} {
+		if !containsCall(fake.calls, want) {
+			t.Errorf("the restore did not write %q:\n%s", want, strings.Join(fake.calls, "\n"))
+		}
 	}
-	state := fake.state["Wi-Fi"].secure
-	if state.enabled {
-		t.Error("the secure proxy is on after the release")
+	state := fake.state["Wi-Fi"]
+	for name, proxy := range map[string]proxyValue{"web": state.web, "secure": state.secure, "socks": state.socks} {
+		if proxy.enabled || proxy.host != "" || proxy.port != 0 {
+			t.Errorf("the %s proxy was not restored to empty: %+v", name, proxy)
+		}
 	}
-	if state.host != "127.0.0.1" || state.port != 7890 {
-		t.Errorf("the address this program wrote was expected to stay, got %+v", state)
+	if strings.Join(state.bypass, ",") != "*.local,169.254/16" {
+		t.Errorf("the bypass list was not put back: %v", state.bypass)
+	}
+}
+
+// TestNetworkSetupRestorePutsBackANonEmptyAddress pins the other side: a
+// proxy that had an address before the takeover gets that address, port and
+// switch back, not the empty clear.
+func TestNetworkSetupRestorePutsBackANonEmptyAddress(t *testing.T) {
+	fake := newFakeNetworkSetup()
+	c := WithBackend(newNetworkSetup(fake.run), nil, "")
+	if err := c.Enable(context.Background(), Settings{HTTP: "127.0.0.1:7890", SOCKS5: "127.0.0.1:7891"}); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	fake.calls = nil
+	if err := c.Release(context.Background()); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if !containsCall(fake.calls, "networksetup -setwebproxy Wi-Fi proxy.corp 8080") {
+		t.Errorf("the original web address was not written back:\n%s", strings.Join(fake.calls, "\n"))
+	}
+	if state := fake.state["Wi-Fi"].web; !state.enabled || state.host != "proxy.corp" || state.port != 8080 {
+		t.Errorf("the web proxy was not put back: %+v", state)
 	}
 }
 

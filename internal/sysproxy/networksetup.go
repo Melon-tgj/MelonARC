@@ -491,10 +491,11 @@ func (n *networksetup) readField(ctx context.Context, f Field) (string, error) {
 }
 
 // applyField writes value into one field and reports how many tool commands
-// took effect. An address is only written when the value carries one: a restore
-// of a service that had no address leaves the one this program wrote behind
-// with the proxy switched off, which is how the registry backend treats the
-// same case.
+// took effect. The address is always written, empty host and port 0 included:
+// that is how the tool clears a proxy address, and a restore of a service
+// that had no address must not leave the one this program wrote behind. The
+// address command switches the proxy on, so the switch is written after it
+// and the final state is the value's own.
 func (n *networksetup) applyField(ctx context.Context, f Field, value string) (int, error) {
 	applied := 0
 	if kind, ok := proxyKinds[f.Key]; ok {
@@ -512,12 +513,10 @@ func (n *networksetup) applyField(ctx context.Context, f Field, value string) (i
 		if err != nil {
 			return applied, fmt.Errorf("write %s: %w", fieldName(f), err)
 		}
-		if proxy.host != "" {
-			if err := n.mutate(ctx, kind.set, f.Service, proxy.host, strconv.Itoa(proxy.port)); err != nil {
-				return applied, err
-			}
-			applied++
+		if err := n.mutate(ctx, kind.set, f.Service, proxy.host, strconv.Itoa(proxy.port)); err != nil {
+			return applied, err
 		}
+		applied++
 		if err := n.mutate(ctx, kind.state, f.Service, stateWord(proxy.enabled)); err != nil {
 			return applied, err
 		}
