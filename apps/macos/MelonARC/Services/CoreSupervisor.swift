@@ -13,6 +13,14 @@ enum CoreState: String, Equatable {
     case crashed
 
     var localizationKey: String { "core.state.\(rawValue)" }
+
+    /// Whether readings taken from the core's API describe the core as it is
+    /// now. Only a running core answers, so a reading kept from before a
+    /// crash, a stop or a restart attempt describes a previous core and must
+    /// not be presented as current: the overview showed "running" and the
+    /// old listen addresses under a crashed header because it trusted the
+    /// kept reading over this state.
+    var presentsLiveValues: Bool { self == .running }
 }
 
 /// Why the last attempt ended.

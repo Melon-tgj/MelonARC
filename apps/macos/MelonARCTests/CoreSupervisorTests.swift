@@ -290,6 +290,15 @@ final class CoreSupervisorTests: XCTestCase {
     }
 
     /// The backoff is the sequence the previous shell documented.
+    func testOnlyARunningCorePresentsLiveValues() {
+        // Readings kept from a previous core must not be shown as current
+        // once it is starting again, stopped or crashed.
+        XCTAssertTrue(CoreState.running.presentsLiveValues)
+        XCTAssertFalse(CoreState.starting.presentsLiveValues)
+        XCTAssertFalse(CoreState.stopped.presentsLiveValues)
+        XCTAssertFalse(CoreState.crashed.presentsLiveValues)
+    }
+
     func testTheBackoffSequenceIsOneTwoThenFiveSeconds() {
         XCTAssertEqual(CoreSupervisor.backoffDelay(after: 0), 1)
         XCTAssertEqual(CoreSupervisor.backoffDelay(after: 1), 1)

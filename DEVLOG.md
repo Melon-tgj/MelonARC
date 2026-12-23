@@ -8933,3 +8933,33 @@ Xcode 系统要求兼容矩阵（<https://developer.apple.com/xcode/system-requi
 - **修复**：三个容器在标识前各加 `.accessibilityElement(children: .contain)`，与 `RootView` 既有写法一致；不改用例查询、不加 fallback、不用 `firstMatch` 兜底（用例既有 `element(_:in:)` 查询不变）。失败态一并修，避免 `panel.state.retry` 同样被吞。
 - **实跑**：改动文件 `swiftc -swift-version 5 -parse` 过；`check-project.py` 174 对象通过；`check-strings.py` 342 键 / 242 引用通过；Linux harness 132/131/1（唯一失败为已知 Linux Foundation 差异）；`git diff --check` 干净。本机无 Xcode/SwiftUI，UI 用例未真机执行，待重推后 macOS CI 实证；macOS job 需重跑（runner 取消与代码无关）。
 - **下一步**：本地提交后等用户确认重推并重跑 CI，全绿再谈阶段 4 发布验收。只本地提交、不推送。
+
+## 阶段 4 S1 — 发布验收准备：本机可验项（2026-12-23）
+
+- **背景**：用户 2026-12-23 说「开始」启动阶段 4。基线本地 HEAD `8d4d649`、远端 `8d2f0fc`，F07–F10 与 U02–U07 完成；CI #67 四项绿（Go/Frontend/Interop/macOS），macOS 26 UI 三次因 runner 容量取消、用户已决定先算过（未验证，不记为通过）。本步只做本机 VM 能验的准备，不推送、不发布、不建标签。
+- **本机已验（实跑）**：
+  - 全部构建/打包脚本 `bash -n` 语法过：`scripts/build-release.sh`、`scripts/check-interop.sh`、`apps/macos/scripts/` 下 build-core/check-candidate/collect-core-licenses/package-dmg/verify-app-icon/verify-binaries。
+  - `check-project.py` 174 对象 / 33 应用源 / 31 测试源 / 1 UI 测试源；`check-strings.py` 342 键 / 242 引用 / 2 语言，零 note。
+  - Go `build ./...` + `vet ./...` 过；Linux harness 132 项 / 131 过 / 1 败（唯一失败为已知 Linux Foundation 差异）。
+  - `scripts/build-release.sh 0.1.0-preview.1 amd64` 实跑成功：17 模块许可包 / 24 许可文件，CLI 自报版本 `0.1.0-preview.1`，tar.gz 9,869,903 字节，SHA-256 `b1e8eb5b…a42fc`（产物在 `dist-release/`，已被 gitignore，工作树干净；归档不声称可复现，哈希以实际产物为准）。
+  - build 49 归档 DMG 重算 SHA-256 与 `candidate.json` / `.sha256` 一致（`3b0cc134…0ea`，9,922,486 字节），`.sha256` 只含 basename、无 runner 路径。
+  - 版本口径核对：`MARKETING_VERSION=0.1.0`、`MACOSX_DEPLOYMENT_TARGET=13.0`；`CURRENT_PROJECT_VERSION` 在工程内为 1，CI 以 `GITHUB_RUN_NUMBER` 覆盖（ci.yml 第 390 行），候选 DMG 由 `package-dmg.sh` ad-hoc 签名（`--sign - --options runtime`，核心先签、App 后签，挂载复验，哈希对 .dmg 本体），`check-candidate.sh` 冻结 `candidate.json`，artifact 名 `melonarc-macos-arm64`、保留 14 天。
+  - 发布说明草稿 `docs/release-notes-0.1.0-preview.1.md` 口径与现状一致（草稿、未发布、ad-hoc 未公证、Gatekeeper/系统代理/macOS 13 待验、TUN 未实现）；其中 build 48 基线表述在冻结新候选后需更新，阶段 6 前修订。
+- **待用户 Mac 实测（本机无法验）**：候选包取 CI #67 artifact 的 build 67 DMG（或后续重跑的新 build），先核 SHA-256 与 candidate.json。项目：Gatekeeper 首开（清单 4.1）、系统代理接管/退出恢复（4.2/4.6）、拒绝与切节点（4.3/4.4）、关窗唤起（4.5）、U01 键盘步进手测（360→365→360、Tab 进出、Esc）+ U02 侧栏焦点环/Tab 顺序。证据要求见清单各行与 U01 节；未取得现场证据不签收。
+- **下一步**：S2 等用户/Codex 在 Mac 上实测回填清单；阶段 5 异常与 macOS 13 下限随后。只本地提交。
+
+## 阶段 4 阻断修复 S1 — bypass 列表解析与真实输出对齐（2026-12-23）
+
+- **背景**：build 67 在 macOS 27.2.1 实测开启系统代理时核心退出、重启 4 次后停止。根源：`readBypass` 只接受带标签行或英文空列表提示，但真实 `networksetup -getproxybypassdomains` 非空时逐行一条、无标签（默认 `*.local`、`169.254/16` 两行），解析报错使接管失败、核心退出。测试 fake 发明了带标签格式，掩盖了问题。U01/U02 已在 27.2.1 通过。
+- **修复**：抽出纯函数 `parseBypass`：① 无标签逐行条目（单/多行，含通配、CIDR 含 `169.254/16` 这类部分 IPv4 网络、localhost、IPv4/IPv6）；② 英文空列表句（严格前缀+句号）；③ 单行带标签逗号列表保留兼容。严格校验每条（域名标签/通配标签/地址/CIDR 掩码范围）：含空格的未知行、空输出、非法字符、坏掩码、空标签行一律报错，绝不把未知格式当空列表（Before 值错了无法恢复）；无 fallback 分支。清单 5.1 的解析口径同步更正。
+- **测试**：fake 改为真实逐行格式；新增 `TestParseBypassReadsEveryShapeTheToolPrints`（带标签、空列表句、无标签单域名、无标签多条含 CIDR/通配/IPv6）与 `TestParseBypassRefusesWhatItDoesNotUnderstand`（空输出、未知句、混合未知行、非法字符、坏掩码等 10 例）。
+- **实跑**：`go build ./...`、`go vet ./...`、`go test ./internal/sysproxy/` 全过（Go 在 `~/sdks/go/bin/go`）。未在 Mac 真机复测，修复后需重测清单 4.2–4.6。只本地提交、不推送。
+- **扩展点**：`parseBypass`/`validBypassEntry` 是 bypass 输出形状与条目校验的唯一登记点；新输出形状先加用例再扩解析，未知形状保持报错。
+
+## 阶段 4 阻断修复 S2 — 概览状态矛盾（2026-12-23）
+
+- **背景**：build 67 / macOS 27.2.1 实测核心已崩溃（顶部显示已崩溃、重启 4 次）时，概览下方仍显示运行中与核心正在监听的旧值。根源：`OverviewModel` 在刷新失败时保留上次成功读数（瞬时失败的设计），而 `OverviewView.coreStatusText` 见旧 `status` 非空就报「运行中」，版本/运行时长/接管状态/入站监听/规则与策略数等也都直读旧值，与监督器状态矛盾。
+- **修复**：`CoreState.presentsLiveValues`（仅 `running` 为真）作为「API 读数是否描述当前核心」的唯一口径；概览经 `liveStatus`/`liveConfiguration` 门控全部旧读数（状态文案先按监督器状态判定，starting/stopped/crashed 不再被旧读数盖过；版本、时长、接管、入站、默认目标、规则/策略数、待重启、更新时间、首次使用动作在非 running 时显示未知/不呈现），概览详情页的版本与系统代理同样门控。失败信息仍如实显示；不加 fallback、不清模型数据（设置页草稿等其他消费者不受影响）。
+- **测试**：新增 `CoreSupervisorTests.testOnlyARunningCorePresentsLiveValues`（共享源，Linux harness 与 Xcode 单测都跑得到）。
+- **实跑**：4 个改动 Swift 文件 `swiftc -swift-version 5 -parse` 全过；`check-project.py` 174 对象、`check-strings.py` 342 键/242 引用通过；Linux harness 133 项/132 过/1 败（唯一失败仍为已知 `testACoreThatNeverAnswersFailsAtTheEndOfTheBudget` 的 Linux Foundation 差异，新用例通过）。本机无 Xcode/SwiftUI，未真机验证呈现；修复后需在 Mac 重测清单 4.2–4.6（U01/U02 已在 27.2.1 通过）。只本地提交、不推送。
+- **扩展点**：`CoreState.presentsLiveValues` 是读数新鲜度的唯一登记点，新增状态或新面板读数都按它门控，不在视图里复算状态组合。

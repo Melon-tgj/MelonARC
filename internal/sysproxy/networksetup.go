@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -677,27 +678,140 @@ func (n *networksetup) readProxy(ctx context.Context, service, flag string) (pro
 	return proxyValue{enabled: on, host: answer["Server"], port: port}, auth, nil
 }
 
-// readBypass reads the bypass list. An empty list is a sentence rather than a
-// line with a label, so the two shapes are told apart instead of both being read
-// as "empty": an answer this backend does not understand has to stop the
-// takeover, because a wrong Before value cannot be restored.
+// readBypass reads the bypass list. The tool prints one entry per line with
+// no label; an empty list is an English sentence instead. A labelled line is
+// still accepted for compatibility. Anything else stops the takeover: a
+// wrong Before value cannot be restored, so an answer this backend does not
+// understand is never read as "empty".
 func (n *networksetup) readBypass(ctx context.Context, service string) ([]string, error) {
 	out, err := n.invoke(ctx, "-getproxybypassdomains", service)
 	if err != nil {
 		return nil, err
 	}
+	domains, err := parseBypass(out)
+	if err != nil {
+		return nil, fmt.Errorf("%s -getproxybypassdomains %s: %w", networksetupCommand, service, err)
+	}
+	return domains, nil
+}
+
+// parseBypass parses the bypass getter's answer: one entry per line, the
+// empty-list sentence, or a single labelled comma separated line. Every
+// entry is validated; an unrecognised line is an error, not an empty list.
+func parseBypass(out string) ([]string, error) {
+	var lines []string
 	for _, line := range strings.Split(out, "\n") {
-		label, value, ok := strings.Cut(line, ":")
-		if !ok || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(label)), "bypass domain") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("the answer is empty")
+	}
+	if len(lines) == 1 {
+		line := lines[0]
+		if strings.HasPrefix(line, "There aren't any bypass domains set on ") && strings.HasSuffix(line, ".") {
+			return nil, nil
+		}
+		if label, value, ok := strings.Cut(line, ":"); ok &&
+			strings.HasPrefix(strings.ToLower(strings.TrimSpace(label)), "bypass domain") {
+			entries := splitList(value)
+			if len(entries) == 0 {
+				return nil, fmt.Errorf("the bypass domains line is empty: %q", line)
+			}
+			for _, entry := range entries {
+				if !validBypassEntry(entry) {
+					return nil, fmt.Errorf("the bypass entry %q is not a domain, address or network", entry)
+				}
+			}
+			return entries, nil
+		}
+	}
+	for _, line := range lines {
+		if !validBypassEntry(line) {
+			return nil, fmt.Errorf("the answer has no recognisable bypass list: %q", strings.Join(lines, "\n"))
+		}
+	}
+	return lines, nil
+}
+
+// validBypassEntry reports whether one bypass entry is a domain (with an
+// optional wildcard label), a host name, an IPv4 or IPv6 address, or a
+// network in CIDR form. The system's own defaults include a partial IPv4
+// network such as 169.254/16, so the address part of a network may be
+// shorter than a full IPv4 address. Spaces and any other characters are
+// rejected, which is what keeps a sentence from passing as an entry.
+func validBypassEntry(entry string) bool {
+	if entry == "" || len(entry) > 253 {
+		return false
+	}
+	if strings.Contains(entry, ":") {
+		address := entry
+		if host, mask, ok := strings.Cut(entry, "/"); ok {
+			if !validMask(mask, 128) {
+				return false
+			}
+			address = host
+		}
+		if host, zone, ok := strings.Cut(address, "%"); ok {
+			if zone == "" || strings.ContainsAny(zone, " \t/:%") {
+				return false
+			}
+			address = host
+		}
+		ip := net.ParseIP(address)
+		return ip != nil && strings.Contains(address, ":")
+	}
+	if host, mask, ok := strings.Cut(entry, "/"); ok {
+		if !validMask(mask, 32) {
+			return false
+		}
+		labels := strings.Split(host, ".")
+		if len(labels) > 4 {
+			return false
+		}
+		for _, label := range labels {
+			if !validNumber(label, 255) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(entry, "."), ".") {
+		if label == "*" {
 			continue
 		}
-		return splitList(value), nil
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
 	}
-	if strings.Contains(out, "There aren't any") {
-		return nil, nil
+	return true
+}
+
+// validMask reports whether text is a decimal prefix length within limit.
+func validMask(text string, limit int) bool {
+	return validNumber(text, limit)
+}
+
+// validNumber reports whether text is a decimal number no larger than limit,
+// with no sign and no leading zeros beyond the number zero itself.
+func validNumber(text string, limit int) bool {
+	if text == "" || len(text) > 3 || (len(text) > 1 && text[0] == '0') {
+		return false
 	}
-	return nil, fmt.Errorf("%s -getproxybypassdomains %s: the answer has no bypass domains line: %q",
-		networksetupCommand, service, strings.TrimSpace(out))
+	value := 0
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+		value = value*10 + int(r-'0')
+	}
+	return value <= limit
 }
 
 // parseAnswer turns the "Label: value" lines of a getter into a map. A value

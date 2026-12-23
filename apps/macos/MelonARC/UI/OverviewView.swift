@@ -107,17 +107,17 @@ struct OverviewView: View {
         ) {
             VStack(alignment: .leading, spacing: LayoutMetrics.fieldGap) {
                 InfoRow(titleKey: "overview.field.status", value: coreStatusText)
-                InfoRow(titleKey: "overview.field.version", value: model.status?.version ?? unknownValue)
+                InfoRow(titleKey: "overview.field.version", value: liveStatus?.version ?? unknownValue)
                 InfoRow(
                     titleKey: "overview.field.uptime",
-                    value: model.status.map { Formatting.uptime($0.uptimeSeconds) } ?? unknownValue
+                    value: liveStatus.map { Formatting.uptime($0.uptimeSeconds) } ?? unknownValue
                 )
                 if let statusFailure = model.statusFailure {
                     Text(Localization.format("overview.status.error", Localization.errorText(statusFailure.code)))
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
-                if let updated = model.lastStatusSuccess {
+                if liveStatus != nil, let updated = model.lastStatusSuccess {
                     Text(Localization.format("overview.updated.status", Formatting.userTime(updated)))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
@@ -149,7 +149,7 @@ struct OverviewView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
                 }
-                if let updated = model.lastConfigurationSuccess {
+                if liveConfiguration != nil, let updated = model.lastConfigurationSuccess {
                     Text(Localization.format("overview.updated.config", Formatting.userTime(updated)))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
@@ -169,11 +169,11 @@ struct OverviewView: View {
                 defaultTargetActions
                 InfoRow(
                     titleKey: "overview.field.rules",
-                    value: model.status.map { String($0.ruleCount) } ?? unknownValue
+                    value: liveStatus.map { String($0.ruleCount) } ?? unknownValue
                 )
                 InfoRow(
                     titleKey: "overview.field.policies",
-                    value: model.status.map { String($0.policyCount) } ?? unknownValue
+                    value: liveStatus.map { String($0.policyCount) } ?? unknownValue
                 )
                 InfoRow(
                     titleKey: "overview.field.pending_restart",
@@ -185,7 +185,7 @@ struct OverviewView: View {
 
     @ViewBuilder
     private var defaultTargetActions: some View {
-        if let summary = model.configuration?.routingSummary {
+        if let summary = liveConfiguration?.routingSummary {
             if !summary.hasFinal {
                 HStack(spacing: LayoutMetrics.actionGap) {
                     Button(Localization.text("overview.default_target.view_rules")) { selection = PanelRegistry.rules.id }
@@ -194,7 +194,7 @@ struct OverviewView: View {
                         .buttonStyle(.link)
                 }
             }
-        } else if model.configuration != nil {
+        } else if liveConfiguration != nil {
             HStack(spacing: LayoutMetrics.actionGap) {
                 Button(Localization.text("overview.default_target.view_rules")) { selection = PanelRegistry.rules.id }
                     .buttonStyle(.link)
@@ -205,7 +205,7 @@ struct OverviewView: View {
     }
 
     private var defaultTargetText: String {
-        guard let configuration = model.configuration else {
+        guard let configuration = liveConfiguration else {
             return unknownValue
         }
         guard let summary = configuration.routingSummary else {
@@ -276,8 +276,20 @@ struct OverviewView: View {
     }
 
     private var showFirstUseAction: Bool {
-        guard model.hasLoadedSubscriptions, model.subscriptionsFailure == nil else { return false }
+        guard environment.snapshot.state.presentsLiveValues, model.hasLoadedSubscriptions, model.subscriptionsFailure == nil else { return false }
         return model.subscriptions?.subscriptions.isEmpty == true
+    }
+
+    /// The last readings, but only while they still describe the core. When
+    /// the core is starting, stopped or crashed the kept values are a
+    /// previous core's, so the cards show unknown instead of contradicting
+    /// the header state.
+    private var liveStatus: StatusView? {
+        environment.snapshot.state.presentsLiveValues ? model.status : nil
+    }
+
+    private var liveConfiguration: ConfigurationView? {
+        environment.snapshot.state.presentsLiveValues ? model.configuration : nil
     }
 
     private var unknownValue: String {
@@ -311,25 +323,23 @@ struct OverviewView: View {
     }
 
     private var coreStatusText: String {
-        if model.status != nil {
-            return Localization.text("overview.core.running")
-        }
-        if let failure = model.statusFailure, failure.code == "decoding" {
-            return Localization.text("overview.core.api_unreadable")
-        }
-        if model.statusFailure != nil, environment.snapshot.state == .running {
-            return Localization.text("overview.core.api_unreadable")
-        }
         switch environment.snapshot.state {
-        case .running: return Localization.text("overview.core.running")
         case .starting: return Localization.text("overview.core.starting")
         case .stopped: return Localization.text("overview.core.stopped")
         case .crashed: return Localization.text("overview.core.crashed")
+        case .running:
+            if model.status != nil {
+                return Localization.text("overview.core.running")
+            }
+            if model.statusFailure != nil {
+                return Localization.text("overview.core.api_unreadable")
+            }
+            return Localization.text("overview.core.running")
         }
     }
 
     private var proxyStateText: String {
-        guard let configuration = model.configuration else {
+        guard let configuration = liveConfiguration else {
             return Localization.text("overview.state.unknown")
         }
         guard let state = configuration.systemProxyState else {
@@ -346,7 +356,7 @@ struct OverviewView: View {
     }
 
     private var proxyManualHint: String? {
-        guard let configuration = model.configuration else { return nil }
+        guard let configuration = liveConfiguration else { return nil }
         guard configuration.systemProxyState?.state == .off else { return nil }
         let listen = configuration.httpListen ?? configuration.socks5Listen
         guard let listen, !listen.isEmpty else { return nil }
@@ -354,8 +364,8 @@ struct OverviewView: View {
     }
 
     private var pendingRestartText: String {
-        guard let pending = model.configuration?.pendingRestart, !pending.isEmpty else {
-            return model.configuration == nil
+        guard let pending = liveConfiguration?.pendingRestart, !pending.isEmpty else {
+            return liveConfiguration == nil
                 ? Localization.text("overview.state.unknown")
                 : Localization.text("common.none")
         }
@@ -363,7 +373,7 @@ struct OverviewView: View {
     }
 
     private var inboundText: String {
-        guard let configuration = model.configuration else { return Localization.text("overview.state.unknown") }
+        guard let configuration = liveConfiguration else { return Localization.text("overview.state.unknown") }
         let http = configuration.httpListen ?? Localization.text("common.off")
         let socks = configuration.socks5Listen ?? Localization.text("common.off")
         return Localization.format("overview.inbound_format", http, socks)

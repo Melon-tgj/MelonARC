@@ -154,7 +154,8 @@ func (f *fakeNetworkSetup) read(args []string) (string, error) {
 		if len(current.bypass) == 0 {
 			return "There aren't any bypass domains set on \"" + args[1] + "\".\n", nil
 		}
-		return "Bypass Domain(s): " + strings.Join(current.bypass, ", ") + "\n", nil
+		// The real tool prints one entry per line, with no label.
+		return strings.Join(current.bypass, "\n") + "\n", nil
 	}
 	return "", fmt.Errorf("unsupported getter %q", args[0])
 }
@@ -874,6 +875,59 @@ func TestProxyValueRoundTrip(t *testing.T) {
 	for _, bad := range []string{"", "on", "on|host", "perhaps|host|1", "on|host|port"} {
 		if _, err := splitProxyValue(bad); err == nil {
 			t.Errorf("splitProxyValue accepted %q", bad)
+		}
+	}
+}
+
+// TestParseBypassReadsEveryShapeTheToolPrints checks the bypass getter's
+// answers: one entry per line is what the tool really prints, the empty
+// list is a sentence, and a labelled line stays readable. Anything else is
+// an error, because reading it as an empty list would record a Before value
+// that cannot be restored.
+func TestParseBypassReadsEveryShapeTheToolPrints(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want []string
+	}{
+		{"labelled line", "Bypass Domain(s): corp.local, *.internal\n",
+			[]string{"corp.local", "*.internal"}},
+		{"empty list sentence", "There aren't any bypass domains set on \"Wi-Fi\".\n", nil},
+		{"one unlabelled domain", "example.com\n", []string{"example.com"}},
+		{"unlabelled defaults and more",
+			"*.local\n169.254/16\nlocalhost\n127.0.0.1\n::1\n*.internal\nexample.com\n",
+			[]string{"*.local", "169.254/16", "localhost", "127.0.0.1", "::1", "*.internal", "example.com"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseBypass(tc.out)
+			if err != nil {
+				t.Fatalf("parseBypass(%q): %v", tc.out, err)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("parseBypass(%q) = %v, want %v", tc.out, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestParseBypassRefusesWhatItDoesNotUnderstand checks that an unknown
+// answer stops the takeover instead of being read as an empty list.
+func TestParseBypassRefusesWhatItDoesNotUnderstand(t *testing.T) {
+	for _, out := range []string{
+		"",
+		"\n\n",
+		"The bypass list could not be read.\n",
+		"*.local\nsomething went wrong\n",
+		"corp.local; rm -rf /\n",
+		"exam ple.com\n",
+		"169.254/33\n",
+		"Bypass Domain(s): \n",
+		"Bypass Domain(s): not a domain\n",
+		"There aren't any bypass domains.\n",
+	} {
+		if got, err := parseBypass(out); err == nil {
+			t.Errorf("parseBypass(%q) = %v, want an error", out, got)
 		}
 	}
 }

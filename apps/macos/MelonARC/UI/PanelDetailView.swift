@@ -35,7 +35,7 @@ private struct OverviewDetailView: View {
             Section(Localization.text("overview.section.runtime")) {
                 InfoRow(titleKey: "overview.detail.pid", value: environment.snapshot.pid.map(String.init) ?? Localization.text("common.none"), labelWidth: 120)
                 InfoRow(titleKey: "overview.detail.restarts", value: String(environment.snapshot.restarts), labelWidth: 120)
-                InfoRow(titleKey: "overview.detail.version", value: environment.overview.status?.version ?? Localization.text("common.none"), labelWidth: 120)
+                InfoRow(titleKey: "overview.detail.version", value: (environment.snapshot.state.presentsLiveValues ? environment.overview.status?.version : nil) ?? Localization.text("common.none"), labelWidth: 120)
             }
             Section(Localization.text("overview.section.takeover")) {
                 InfoRow(titleKey: "overview.detail.config", value: environment.settings?.configurationPath.path ?? Localization.text("common.none"), labelWidth: 120)
@@ -55,7 +55,7 @@ private struct OverviewDetailView: View {
     }
 
     private var overviewProxyDetailText: String {
-        guard let configuration = environment.overview.configuration else {
+        guard environment.snapshot.state.presentsLiveValues, let configuration = environment.overview.configuration else {
             return Localization.text("common.none")
         }
         guard let state = configuration.systemProxyState else {
